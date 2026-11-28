@@ -198,6 +198,7 @@
           input,textarea,button { font:inherit; padding:.4rem; box-sizing:border-box; }
           input:not([type=checkbox]),textarea { width:100%; }
           .row { display:flex; gap:.5rem; flex-wrap:wrap; }
+          [data-proof-preview] { display:block; max-width:100%; max-height:220px; width:auto; height:auto; margin-inline:auto; border:1px solid #8ab09f; border-radius:8px; background:#fff; }
           pre { white-space:pre-wrap; overflow-wrap:anywhere; background:#edf5ef; padding:.6rem; }
           [hidden] { display:none; }
         </style>
@@ -213,6 +214,7 @@
           <div class="row" data-proof-state hidden>
             <span data-proof-name></span><button type="button" data-clear-proof>Quitar comprobante</button>
           </div>
+          <canvas data-proof-preview hidden role="img" aria-label="Vista previa del comprobante"></canvas>
           <p role="status" aria-live="polite" data-status>Valida el comprobante y continúa en la negociación de Bitrix.</p>
           <pre hidden></pre>
           <section hidden data-handoff aria-label="Continuar en Bitrix">
@@ -259,6 +261,32 @@
       let selectedProof = null;
       const proofState = root.querySelector('[data-proof-state]');
       const proofName = root.querySelector('[data-proof-name]');
+      const preview = root.querySelector('[data-proof-preview]');
+      const clearPreview = () => {
+        preview.hidden = true;
+        preview.width = 0;
+        preview.height = 0;
+      };
+      async function showProofPreview(file, current) {
+        if (!file.type.startsWith('image/')) return;
+        let bitmap;
+        try {
+          bitmap = await createImageBitmap(file);
+          if (current !== revision || !dialog.open) return;
+          const scale = Math.min(1, 440 / bitmap.width, 220 / bitmap.height);
+          preview.width = Math.max(1, Math.round(bitmap.width * scale));
+          preview.height = Math.max(1, Math.round(bitmap.height * scale));
+          const context = preview.getContext('2d');
+          if (!context) throw Error('No se pudo mostrar la imagen.');
+          context.drawImage(bitmap, 0, 0, preview.width, preview.height);
+          preview.hidden = false;
+        } catch {
+          if (current === revision && dialog.open) clearPreview();
+          throw Error('No se pudo leer la imagen del comprobante. Intenta pegarla otra vez o subir el archivo original.');
+        } finally {
+          bitmap?.close();
+        }
+      }
       const resetDraft = () => {
         handoff.hidden = true;
         output.hidden = true;
@@ -267,6 +295,7 @@
       const setProof = async (file, source) => {
         const current = ++revision;
         resetDraft();
+        clearPreview();
         selectedProof = null;
         proofState.hidden = true;
         proofName.textContent = '';
@@ -277,6 +306,8 @@
         status.textContent = 'Validando comprobante…';
         try {
           await validateProof(file);
+          if (current !== revision || !dialog.open) return;
+          await showProofPreview(file, current);
           if (current !== revision || !dialog.open) return;
           selectedProof = file;
           proofName.textContent = source === 'clipboard' ? 'Imagen pegada' : 'Archivo: ' + clean(file.name, 120);
@@ -321,7 +352,7 @@
       });
       root.querySelector('[data-close]').addEventListener('click', () => dialog.close());
       root.querySelector('[data-back]').onclick = () => { dialog.close(); back(); };
-      dialog.addEventListener('close', () => { revision++; selectedProof = null; fields.proof.value = ''; }, {once:true});
+      dialog.addEventListener('close', () => { revision++; selectedProof = null; fields.proof.value = ''; clearPreview(); }, {once:true});
       document.body.append(dialog);
       dialog.showModal();
   }
