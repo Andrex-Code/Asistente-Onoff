@@ -71,3 +71,35 @@ test('write route rejects read-only installation and does not access the writer 
   await handler({method:'POST',headers:{authorization:'Bearer onoff1.'+ref+'.'+'A'.repeat(43)},body:{mode:'live'}},response);
   assert.deepEqual(seen,[403,503]);
 });
+test('expiring diagnostics may use the existing Tipificador connection for QA, but never write',async()=>{
+  const {createHash}=require('node:crypto');
+  const credential='qa1.'+'I'.repeat(43);
+  const env={
+    BITRIX_UNLOCK_QA_PROBE_SHA256:createHash('sha256').update(credential).digest('hex'),
+    BITRIX_UNLOCK_QA_PROBE_UNTIL:String(Date.now()+5000),
+    BITRIX_UNLOCK_QA_USE_TIPIFICADOR:'true',BITRIX_UNLOCK_QA_ENABLED:'true',
+    BITRIX_WEBHOOK_URL:'https://onoff.bitrix24.es/rest/1/mock/'
+  };
+  const calls=[];
+  const handler=createHandler({env,journal:()=>{throw Error('no journal');},request:async(url,opts)=>{
+    const method=new URL(url).pathname.split('/').at(-1).replace(/\.json$/,'');calls.push(method);
+    const result={
+      'disk.storage.getList':[{ENTITY_TYPE:'user',ENTITY_ID:'53',ROOT_OBJECT_ID:'3'},{ENTITY_TYPE:'group',ENTITY_ID:'53',ROOT_OBJECT_ID:'9'}],
+      'disk.folder.get':{ID:'9'},'task.stages.get':{stages:[{TITLE:'Finalizadas Solicitud'}]},
+      'task.stages.canmovetask':false
+    }[method];
+    return {ok:true,json:async()=>({result})};
+  }});
+  const response={setHeader(){},status(n){this.n=n;return this;},json(body){return body;}};
+  const req={method:'POST',headers:{authorization:'Bearer '+credential},body:{mode:'qa',probe:true,confirmed:true}};
+  assert.deepEqual(await handler(req,response),{ok:true,driveReadable:true,stageVerified:true,canMove:false,writeTested:false});
+  assert.equal(calls.length,4);
+  await handler({...req,body:{mode:'qa',confirmed:true}},response);
+  assert.equal(response.n,403);
+  await handler({...req,body:{mode:'live',probe:true}},response);
+  assert.equal(response.n,403);
+  env.BITRIX_UNLOCK_QA_PROBE_UNTIL='1';
+  await handler(req,response);
+  assert.equal(response.n,403);
+  assert.equal(calls.length,4);
+});
