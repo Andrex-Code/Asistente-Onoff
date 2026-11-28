@@ -103,3 +103,21 @@ test('expiring diagnostics may use the existing Tipificador connection for QA, b
   assert.equal(response.n,403);
   assert.equal(calls.length,4);
 });
+
+test('temporary QA credential allows only the confirmed, fixed internal fixture, not customer tasks',async()=>{
+  const {createHash}=require('node:crypto');
+  const key='qa1.'+'I'.repeat(43);
+  const env={BITRIX_UNLOCK_QA_TEST_SHA256:createHash('sha256').update(key).digest('hex'),BITRIX_UNLOCK_QA_TEST_UNTIL:String(Date.now()+7000),
+    BITRIX_UNLOCK_QA_ENABLED:'true',BITRIX_UNLOCK_QA_USE_TIPIFICADOR:'true',BITRIX_WEBHOOK_URL:'https://onoff.bitrix24.es/rest/1/mock/',
+    BITRIX_UNLOCK_DRIVE_FOLDER_ID:'33',BITRIX_UNLOCK_QA_RESPONSIBLE_ID:'8'};
+  const f=fixture();
+  const handler=createHandler({env,journal:()=>f.data.journal,request:async(url,opts)=>({ok:true,json:async()=>({result:await f.data.bitrix(new URL(url).pathname.split('/').at(-1).replace(/\.json$/,''),JSON.parse(opts.body))})})});
+  const response={setHeader(){},status(n){this.n=n;return this;},json(body){return body;}};
+  const req={method:'POST',headers:{authorization:'Bearer '+key}};
+  assert.equal((await handler({...req,body:{mode:'live',...live}},response)).ok,false);
+  assert.equal((await handler({...req,body:{mode:'qa',confirmed:false}},response)).saved,false);
+  const r=await handler({...req,body:{mode:'qa',confirmed:true,proof:live.proof,companyId:'99'}},response);
+  assert.equal(r.taskId,'245');assert.equal(r.stage,'Finalizadas Solicitud');
+  assert.equal(f.task().UF_CRM_TASK,undefined);
+  assert.equal(f.methods.filter(x=>x==='tasks.task.add').length,1);
+});
