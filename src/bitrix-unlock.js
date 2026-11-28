@@ -53,6 +53,15 @@
   }
 
 
+  function proofFromClipboard(clipboard) {
+    const items = Array.from(clipboard?.items || []).filter(item => item.kind === 'file');
+    const files = items.length ? items.map(item => item.getAsFile()) : Array.from(clipboard?.files || []);
+    if (files.length !== 1 || !files[0]?.type.startsWith('image/')) {
+      throw Error('Copia una sola imagen del comprobante, no el enlace. También puedes subir el archivo.');
+    }
+    return files[0];
+  }
+
   const TC_FORMAT = /^\d{3,10}(?:-[A-Z0-9]{1,5}){0,4}$/;
   const normalizeTc = value => clean(value,32).toUpperCase().replace(/^TC[\s:-]*/,'').replace(/\s+/g,'');
   const panelStyle = `
@@ -197,11 +206,17 @@
           <p data-case></p>
           <p data-client></p>
           <p data-document></p>
-          <label>Comprobante de pago <input name="proof" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" required></label>
+          <label>Subir comprobante de pago <input name="proof" type="file" accept="application/pdf,image/jpeg,image/png,image/webp"></label>
+          <label>O pega la imagen del comprobante
+            <textarea name="pasteProof" rows="2" placeholder="Haz clic aquí y presiona Ctrl+V"></textarea>
+          </label>
+          <div class="row" data-proof-state hidden>
+            <span data-proof-name></span><button type="button" data-clear-proof>Quitar comprobante</button>
+          </div>
           <p role="status" aria-live="polite" data-status>Valida el comprobante y continúa en la negociación de Bitrix.</p>
           <pre hidden></pre>
           <section hidden data-handoff aria-label="Continuar en Bitrix">
-            <p>En la negociación, crea una tarea, pega el título y la descripción, adjunta el comprobante desde tu equipo y guarda.</p>
+            <p>En la negociación, crea una tarea, pega el título y la descripción, adjunta el comprobante y guarda. Si copiaste la imagen, pégala en Bitrix antes de usar los botones que copian texto, o vuelve a copiar la imagen.</p>
             <div class="row" style="margin-top:.5rem">
               <button type="button" data-copy-title>Copiar título</button>
               <button type="button" data-copy-description>Copiar descripción</button>
@@ -223,6 +238,7 @@
       catch {
         status.textContent = 'Bitrix no devolvió todos los datos del titular. Revisa la negociación antes de continuar.';
         fields.proof.disabled = true;
+        fields.pasteProof.disabled = true;
         root.querySelector('[type="submit"]').disabled = true;
       }
       const handoff = root.querySelector('[data-handoff]');
@@ -240,32 +256,76 @@
       };
       root.querySelector('[data-copy-title]').onclick = () => copy('title');
       root.querySelector('[data-copy-description]').onclick = () => copy('description');
-      form.addEventListener('input', () => { revision++; handoff.hidden = true; output.hidden = true; output.textContent = ''; status.textContent = 'Valida el comprobante y continúa en la negociación de Bitrix.'; });
-      form.addEventListener('submit', async (event) => {
-        event.preventDefault();
-        const current = ++revision;
+      let selectedProof = null;
+      const proofState = root.querySelector('[data-proof-state]');
+      const proofName = root.querySelector('[data-proof-name]');
+      const resetDraft = () => {
         handoff.hidden = true;
         output.hidden = true;
         output.textContent = '';
-        try {
-          if (!values) return;
-          await validateProof(fields.proof.files[0]);
-          if (current !== revision || !dialog.open) return;
-          output.textContent = values.title + '\n\n' + values.description;
-          output.hidden = false;
-          handoff.hidden = false;
-          status.textContent = 'Borrador validado. El comprobante solo se sube cuando lo adjuntas en Bitrix.';
-        } catch (error) {
-          if (current === revision && dialog.open) status.textContent = error.message;
+      };
+      const setProof = async (file, source) => {
+        const current = ++revision;
+        resetDraft();
+        selectedProof = null;
+        proofState.hidden = true;
+        proofName.textContent = '';
+        if (!file) {
+          status.textContent = 'Selecciona un archivo o pega la imagen del comprobante.';
+          return;
         }
+        status.textContent = 'Validando comprobante…';
+        try {
+          await validateProof(file);
+          if (current !== revision || !dialog.open) return;
+          selectedProof = file;
+          proofName.textContent = source === 'clipboard' ? 'Imagen pegada' : 'Archivo: ' + clean(file.name, 120);
+          proofState.hidden = false;
+          status.textContent = 'Comprobante listo. Puedes validar el borrador.';
+        } catch (error) {
+          if (current === revision && dialog.open) {
+            fields.proof.value = '';
+            status.textContent = error.message;
+          }
+        }
+      };
+      fields.proof.addEventListener('change', () => setProof(fields.proof.files[0], 'file'));
+      fields.pasteProof.addEventListener('input', () => { fields.pasteProof.value = ''; });
+      fields.pasteProof.addEventListener('paste', event => {
+        event.preventDefault();
+        if (!values) return;
+        fields.proof.value = '';
+        try {
+          return setProof(proofFromClipboard(event.clipboardData), 'clipboard');
+        } catch (error) {
+          setProof(null);
+          status.textContent = error.message;
+        }
+      });
+      root.querySelector('[data-clear-proof]').onclick = () => {
+        fields.proof.value = '';
+        return setProof(null);
+      };
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        resetDraft();
+        if (!values) return;
+        if (!selectedProof) {
+          status.textContent = 'Selecciona o pega un comprobante válido antes de continuar.';
+          return;
+        }
+        output.textContent = values.title + '\n\n' + values.description;
+        output.hidden = false;
+        handoff.hidden = false;
+        status.textContent = 'Borrador validado. El comprobante solo se sube cuando lo adjuntas en Bitrix.';
       });
       root.querySelector('[data-close]').addEventListener('click', () => dialog.close());
       root.querySelector('[data-back]').onclick = () => { dialog.close(); back(); };
-      dialog.addEventListener('close', () => { revision++; }, {once:true});
+      dialog.addEventListener('close', () => { revision++; selectedProof = null; fields.proof.value = ''; }, {once:true});
       document.body.append(dialog);
       dialog.showModal();
   }
 
-  if (typeof module !== 'undefined' && module.exports) module.exports = { fromDeal, draft, validateProof };
+  if (typeof module !== 'undefined' && module.exports) module.exports = { fromDeal, draft, validateProof, proofFromClipboard };
   else globalThis.onoffUnlockPreview = { mountLauncher };
 })();
