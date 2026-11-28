@@ -29,7 +29,7 @@ for (const multiple of [false, true, 'demo', 'direct']) test('Create task withou
     }}
   };
   const copies=[];
-  const context=vm.createContext({document,window,Event,MutationObserver:window.MutationObserver,CustomEvent:window.CustomEvent,URL,chrome,navigator:{clipboard:{writeText:async value=>copies.push(value)}},location:{origin:'https://onoff.a.ikono.im'},setTimeout,clearTimeout,console,createImageBitmap:async()=>({width:300,height:600,close(){}})});
+  const context=vm.createContext({document,window,Event,MutationObserver:window.MutationObserver,CustomEvent:window.CustomEvent,URL,chrome,btoa,navigator:{clipboard:{writeText:async value=>copies.push(value)}},location:{origin:'https://onoff.a.ikono.im'},setTimeout,clearTimeout,console,createImageBitmap:async()=>({width:300,height:600,close(){}})});
   vm.runInContext(fs.readFileSync(path.join(__dirname,'../src/bitrix-unlock.js'),'utf8'),context);
   const writes=[];
   if (multiple === 'direct') {
@@ -48,15 +48,35 @@ for (const multiple of [false, true, 'demo', 'direct']) test('Create task withou
   const menuUI=roots.get(menu.firstElementChild);
   if (multiple === 'demo') {
     const original=chrome.runtime.sendMessage;
-    chrome.runtime.sendMessage=async req=> req.type==='ONOFF_BITRIX_UNLOCK_WRITE' && req.request.mode==='qa' ? (messages.push(req),{ok:true,taskId:'99902',attachmentVerified:true,stage:'Finalizadas Solicitud'}) : original(req);
+    chrome.runtime.sendMessage=async req=> req.type==='ONOFF_BITRIX_UNLOCK_WRITE' && req.request.mode==='qa' ? (messages.push(req),{ok:true,taskId:'99902',attachmentVerified:true,crmVerified:true,stage:'Finalizadas Solicitud'}) : original(req);
     menuUI.querySelector('[data-demo]').onclick();
     const demo=document.querySelector('dialog'), root=roots.get(demo.firstElementChild);
     assert.match(root.querySelector('h2').textContent,/Prueba sin TC/);
     assert.equal(messages.length,0);
-    const create=root.querySelector('[data-create]');
+    const create=root.querySelector('[data-confirm-create]');
+    assert.equal(create.disabled,true);
+    await create.onclick();
+    assert.equal(messages.length,0);
+    root.querySelector('[data-proof-preview]').getContext=()=>({drawImage(){}});
+    const proof=new File([Buffer.from(require('../lib/bitrix-unlock-fixture'),'base64')],'fixture.png',{type:'image/png'});
+    const file=root.querySelector('[name=proof]');
+    Object.defineProperty(file,'files',{value:[proof]});
+    file.dispatchEvent(new Event('change'));
+    await new Promise(setImmediate);
+    assert.equal(create.disabled,false);
+    assert.equal(root.querySelector('[data-proof-preview]').hidden,false);
+    await root.querySelector('[data-clear-proof]').onclick();
+    assert.equal(create.disabled,true);
+    const paste=new Event('paste',{cancelable:true});
+    Object.defineProperty(paste,'clipboardData',{value:{files:[proof]}});
+    root.querySelector('[name=pasteProof]').dispatchEvent(paste);
+    await new Promise(setImmediate);
+    assert.equal(create.disabled,false);
     await Promise.all([create.onclick(),create.onclick()]);
     assert.equal(messages.length,1);
     assert.equal(messages[0].request.confirmed,true);
+    assert.equal(messages[0].request.proof.base64,require('../lib/bitrix-unlock-fixture'));
+    assert.equal(messages[0].request.tc,undefined);
     const result=roots.get(document.body.lastElementChild);
     assert.equal(result.querySelector('a').href,'https://onoff.bitrix24.es/workgroups/group/53/tasks/task/view/99902/');
     return;

@@ -28,9 +28,10 @@ function fixture({failAdd=false, wrongFile=false}={}){
   return {data,methods,task:()=>task};
 }
 const live={confirmed:true,tc:'12345-C',dealId:'99',companyId:'88',name:'Comercial Ficticio',document:'900000001',proof:{mime:'application/pdf',base64:Buffer.from('%PDF-1.7').toString('base64')}};
-test('QA uses same upload, save and verification, with only the built-in attachment and no CRM or Cartera',async()=>{
+const sample={mime:'image/png',base64:require('../lib/bitrix-unlock-fixture')};
+test('QA uses the selected image, with no CRM or Cartera',async()=>{
   const f=fixture();
-  assert.equal((await runUnlock({...f.data,mode:'qa',input:{confirmed:true,tc:'39',companyId:'11',proof:live.proof}})).stage,'Finalizadas Solicitud');
+  assert.equal((await runUnlock({...f.data,mode:'qa',input:{confirmed:true,tc:'39',companyId:'11',proof:sample}})).stage,'Finalizadas Solicitud');
   assert.equal(f.task().UF_CRM_TASK,undefined);
   assert.ok(!f.methods.includes('crm.deal.get'));
   assert.equal(f.methods.filter(m=>m==='tasks.task.add').length,1);
@@ -49,7 +50,7 @@ test('real write verifies both CRM links, customs, destination, and deduplicates
 });
 test('ambiguous save is recovered by exact XML ID and never sent twice',async()=>{
   const f=fixture({failAdd:true});
-  const args={...f.data,mode:'qa',input:{confirmed:true}};
+  const args={...f.data,mode:'qa',input:{confirmed:true,proof:sample}};
   await assert.rejects(runUnlock(args),{status:425});
   assert.equal((await runUnlock({...args,check:true})).taskId,'245');
   assert.equal(f.methods.filter(m=>m==='tasks.task.add').length,1);
@@ -60,7 +61,7 @@ test('ambiguous attachment blocks success; mismatched company and missing confir
   await assert.rejects(runUnlock({...f.data,mode:'live',input:{...live,confirmed:false}}),{status:400});
   assert.ok(!f.methods.includes('tasks.task.add'));
   const g=fixture({wrongFile:true});
-  await assert.rejects(runUnlock({...g.data,mode:'qa',input:{confirmed:true}}),{status:425});
+  await assert.rejects(runUnlock({...g.data,mode:'qa',input:{confirmed:true,proof:sample}}),{status:425});
   assert.ok(!g.methods.includes('task.stages.movetask'));
 });
 test('write route rejects read-only installation and does not access the writer when live is disabled',async()=>{
@@ -104,20 +105,16 @@ test('expiring diagnostics may use the existing Tipificador connection for QA, b
   assert.equal(calls.length,4);
 });
 
-test('temporary QA credential allows only the confirmed, fixed internal fixture, not customer tasks',async()=>{
-  const {createHash}=require('node:crypto');
-  const key='qa1.'+'I'.repeat(43);
-  const env={BITRIX_UNLOCK_QA_TEST_SHA256:createHash('sha256').update(key).digest('hex'),BITRIX_UNLOCK_QA_TEST_UNTIL:String(Date.now()+7000),
-    BITRIX_UNLOCK_QA_ENABLED:'true',BITRIX_UNLOCK_QA_USE_TIPIFICADOR:'true',BITRIX_WEBHOOK_URL:'https://onoff.bitrix24.es/rest/1/mock/',
-    BITRIX_UNLOCK_DRIVE_FOLDER_ID:'33',BITRIX_UNLOCK_QA_RESPONSIBLE_ID:'8'};
+test('QA rejects absent and invalid images before any Bitrix request and does not replace a saved image', async()=>{
   const f=fixture();
-  const handler=createHandler({env,journal:()=>f.data.journal,request:async(url,opts)=>({ok:true,json:async()=>({result:await f.data.bitrix(new URL(url).pathname.split('/').at(-1).replace(/\.json$/,''),JSON.parse(opts.body))})})});
-  const response={setHeader(){},status(n){this.n=n;return this;},json(body){return body;}};
-  const req={method:'POST',headers:{authorization:'Bearer '+key}};
-  assert.equal((await handler({...req,body:{mode:'live',...live}},response)).ok,false);
-  assert.equal((await handler({...req,body:{mode:'qa',confirmed:false}},response)).saved,false);
-  const r=await handler({...req,body:{mode:'qa',confirmed:true,proof:live.proof,companyId:'99'}},response);
-  assert.equal(r.taskId,'245');assert.equal(r.stage,'Finalizadas Solicitud');
-  assert.equal(f.task().UF_CRM_TASK,undefined);
+  const qa={...f.data,mode:'qa'};
+  await assert.rejects(runUnlock({...qa,input:{confirmed:true}}),{status:400});
+  await assert.rejects(runUnlock({...qa,input:{confirmed:true,proof:live.proof}}),{status:400});
+  await assert.rejects(runUnlock({...qa,input:{confirmed:true,proof:{mime:'image/png',base64:live.proof.base64}}}),{status:400});
+  assert.equal(f.methods.length,0);
+  const input={confirmed:true,proof:sample};
+  assert.equal((await runUnlock({...qa,input})).taskId,'245');
+  const other={mime:'image/png',base64:Buffer.concat([Buffer.from(sample.base64,'base64'),Buffer.from([25])]).toString('base64')};
+  await assert.rejects(runUnlock({...qa,input:{confirmed:true,proof:other}}),{status:409});
   assert.equal(f.methods.filter(x=>x==='tasks.task.add').length,1);
 });

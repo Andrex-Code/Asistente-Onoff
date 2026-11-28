@@ -96,14 +96,14 @@
     return chrome.runtime.sendMessage({type:'ONOFF_BITRIX_UNLOCK_WRITE',request});
   }
 
-  async function writeUnlock({record,deal,proof,check=false}) {
+  async function writeUnlock({record,deal,proof,check=false,qa=false}) {
     const companyId=String(deal?.company?.id??'');
-    if(!/^[1-9][0-9]{0,14}$/.test(companyId)) return {ok:false,saved:false,error:'Falta confirmar la compañía en Bitrix.'};
+    if(!qa&&!/^[1-9][0-9]{0,14}$/.test(companyId)) return {ok:false,saved:false,error:'Falta confirmar la compañía en Bitrix.'};
     const bytes=new Uint8Array(await proof.arrayBuffer());
     let binary='';
     for(let offset=0;offset<bytes.length;offset+=8192) binary+=String.fromCharCode(...bytes.subarray(offset,offset+8192));
-    return sendUnlock({mode:'live',tc:record.tc,dealId:new URL(record.url).pathname.split('/')[4],companyId,
-      name:record.name,document:record.document,proof:{mime:proof.type,base64:btoa(binary)},confirmed:!check,check});
+    const customer=qa?{}:{tc:record.tc,dealId:new URL(record.url).pathname.split('/')[4],companyId,name:record.name,document:record.document};
+    return sendUnlock({mode:qa?'qa':'live',...customer,proof:{mime:proof.type,base64:btoa(binary)},confirmed:!check,check});
   }
 
   function mountLauncher(panel, query, createTask=writeUnlock) {
@@ -171,7 +171,7 @@
     root.querySelector('[data-demo]').onclick = () => {
       if (!dialog.open) return;
       dialog.close();
-      showQaRun(open, () => showTaskTypes(open, query, '', createTask));
+      showDraft(open, null, () => showTaskTypes(open, query, '', createTask), createTask, true);
     };
     form.addEventListener('input', () => { revision++; list.replaceChildren(); resetConfirmation(); status.textContent=''; submit.disabled=false; });
     form.addEventListener('submit', async event => {
@@ -228,9 +228,9 @@
     if (previousTc) { field.value = 'TC'+previousTc; kind.onclick(); }
   }
 
-  function showDraft(open, deal, back, createTask) {
-    const record = fromDeal(deal);
-    const dialog = prepareDialog('Desbloqueo de módulos',open);
+  function showDraft(open, deal, back, createTask, qa=false) {
+    const record = qa?null:fromDeal(deal);
+    const dialog = prepareDialog(qa?'Prueba sin TC':'Desbloqueo de módulos',open);
     dialog.classList.add('onoff-create-task-open');
       const surface = document.createElement('div');
       dialog.append(surface);
@@ -272,14 +272,20 @@
       const form = root.querySelector('form'), output = root.querySelector('pre'), status = root.querySelector('[data-status]');
       const title = root.querySelector('h2');
       const fields = Object.fromEntries([...form.querySelectorAll("[name]")].map(el => [el.getAttribute("name"), el]));
+      if(qa){
+        title.textContent='Prueba sin TC';
+        root.querySelector('[data-confirm-create]').textContent='Confirmar y crear prueba';
+        root.querySelector('[data-back]').textContent='Volver';
+        fields.proof.accept='image/jpeg,image/png,image/webp';
+      }
       title.id = 'onoff-unlock-heading';
       dialog.setAttribute('aria-label', title.textContent);
-      root.querySelector('[data-case]').textContent = 'TC' + record.tc + ' · ' + clean(deal.title, 160);
-      root.querySelector('[data-client]').textContent = 'Titular: ' + (record.name || 'No disponible');
-      root.querySelector('[data-document]').textContent = 'Documento: ' + (record.document || 'No disponible');
+      root.querySelector('[data-case]').textContent = qa?'SAC TiendasOn → Finalizadas Solicitud. Sin cliente ni Cartera. Usa solo una imagen ficticia.':'TC' + record.tc + ' · ' + clean(deal.title, 160);
+      root.querySelector('[data-client]').textContent = qa?'':'Titular: ' + (record.name || 'No disponible');
+      root.querySelector('[data-document]').textContent = qa?'':'Documento: ' + (record.document || 'No disponible');
       let values;
       try {
-        values = draft(record, record.name, record.document, '');
+        values = qa?{title:'[PRUEBA INTERNA] Desbloqueo de módulos',description:'Comprobante ficticio. No requiere gestión.'}:draft(record, record.name, record.document, '');
       }
       catch {
         status.textContent = 'Bitrix no devolvió todos los datos del titular. Revisa la negociación antes de continuar.';
@@ -294,6 +300,8 @@
       let directReady = false;
       const direct = root.querySelector('[data-direct]');
       const create = root.querySelector('[data-confirm-create]');
+      create.disabled=true;
+      if(qa)direct.hidden=false;
       const goBack = root.querySelector('[data-back]');
       const close = root.querySelector('[data-close]');
       const check = root.querySelector('[data-check-create]');
@@ -304,8 +312,8 @@
         for (const el of [create,check,fields.proof,fields.pasteProof,goBack,close,clear]) el.disabled = true;
         status.textContent = checking ? 'Consultando el radicado en Bitrix…' : 'Creando la tarea en Bitrix…';
         try {
-          const result = await createTask({record,deal,draft:values,proof:selectedProof,check:checking});
-          const id = confirmedTaskId(result);
+          const result = await createTask({record,deal,draft:values,proof:selectedProof,check:checking,qa});
+          const id=confirmedTaskId(result,qa?'Finalizadas Solicitud':'Escalado Cartera');
           if (!id) {
             outcomeUncertain = outcomeUncertain || result?.saved !== false;
             status.textContent = result?.error || 'Bitrix no confirmó el resultado. Consulta antes de repetir.';
@@ -357,7 +365,8 @@
       }
       const resetDraft = () => {
         directReady = false;
-        direct.hidden = true;
+        direct.hidden = !qa;
+        create.disabled=true;
 
         output.hidden = true;
         output.textContent = '';
@@ -376,6 +385,7 @@
         status.textContent = 'Validando comprobante…';
         try {
           await validateProof(file);
+          if(qa&&!file.type.startsWith('image/'))throw Error('Para la prueba adjunta una imagen ficticia en PNG, JPG o WEBP.');
           if (current !== revision || !dialog.open) return;
           await showProofPreview(file, current);
           if (current !== revision || !dialog.open) return;
@@ -386,6 +396,7 @@
           output.textContent = values.title + '\n\n' + values.description;
           output.hidden = false;
           directReady = true;
+          create.disabled=false;
           direct.hidden = !directReady;
         } catch (error) {
           if (current === revision && dialog.open) {
@@ -419,45 +430,9 @@
       dialog.showModal();
   }
 
-  function showQaRun(open, back) {
-    const dialog = prepareDialog('Prueba sin TC',open);
-    dialog.classList.add('onoff-create-task-open');
-    const surface=document.createElement('div');
-    dialog.append(surface);
-    const root=surface.attachShadow({mode:'closed'});
-    root.innerHTML = `<style>${theme} section{display:grid;gap:.85rem;width:min(26rem,76vw)}</style>
-      <section><div class="head"><h2>Prueba sin TC</h2><button type="button" data-close aria-label="Cerrar">×</button></div>
-      <p>Adjuntará una imagen ficticia y creará la tarea en segundo plano, sin cliente ni TC, en <strong>SAC TiendasOn → Finalizadas Solicitud</strong>. No pasa por Cartera.</p>
-      <p role="status" aria-live="polite"></p>
-      <div class="row"><button type="button" data-create data-primary>Confirmar y crear prueba</button><button type="button" data-check>Consultar resultado</button><button type="button" data-back>Volver</button></div></section>`;
-    const create=root.querySelector('[data-create]'), check=root.querySelector('[data-check]'), close=root.querySelector('[data-close]'), goBack=root.querySelector('[data-back]'), status=root.querySelector('[role="status"]');
-    let pending=false;
-    const run=async checking=>{
-      if (!dialog.open || pending) return;
-      pending=true;
-      for (const el of [create,check,close,goBack]) el.disabled=true;
-      status.textContent=!checking?'Preparando el adjunto y la tarea en Bitrix…':'Consultando el radicado de la prueba…';
-      try {
-        const result=await sendUnlock({mode:'qa',confirmed:!checking,check:checking});
-        const id=String(result?.taskId??'');
-        if(result?.ok===true && result.attachmentVerified===true && result.stage==='Finalizadas Solicitud' && /^[1-9][0-9]{0,14}$/.test(id)) {
-          dialog.close();
-          showTaskResult(id);
-        } else status.textContent=result?.error||'Bitrix no confirmó la prueba.';
-      } catch { status.textContent='No se confirmó el resultado. Consulta el radicado antes de reintentar.'; }
-      finally { pending=false;for(const el of [create,check,close,goBack])el.disabled=false; }
-    };
-    create.onclick=()=>run(false);
-    check.onclick=()=>run(true);
-    close.onclick=()=>dialog.close();
-    goBack.onclick=()=>{dialog.close();back();};
-    dialog.addEventListener('cancel',event=>{if(pending)event.preventDefault();});
-    document.body.append(dialog);dialog.showModal();
-  }
-
-  function confirmedTaskId(result) {
+  function confirmedTaskId(result,stage='Escalado Cartera') {
     const id = String(result?.taskId ?? '');
-    return result?.ok === true && result?.attachmentVerified === true && result?.crmVerified === true && result?.stage==='Escalado Cartera' &&
+    return result?.ok === true && result?.attachmentVerified === true && result?.crmVerified === true && result?.stage===stage &&
       /^[1-9][0-9]{0,14}$/.test(id) ? id : null;
   }
   function showTaskResult(id) {
