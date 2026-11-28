@@ -5,7 +5,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { parseHTML } = require('linkedom');
 
-test('from the separate Create task menu to a validated draft without writes', async () => {
+for (const multiple of [false, true]) test('Create task without writes, ' + (multiple ? 'explicit selection for two exact deals' : 'automatic fill from one exact deal'), async () => {
   const {document, window, Event} = parseHTML('<html><body><div class="ikono-translator-panel"><button data-action="templates">Plantillas</button></div></body></html>');
   const roots = new WeakMap();
   const attach = window.Element.prototype.attachShadow;
@@ -25,7 +25,7 @@ test('from the separate Create task menu to a validated draft without writes', a
     storage:{local:{get:async()=>({})}},
     runtime:{sendMessage: async msg=>{
       messages.push(msg);
-      return msg.action==='tc'?{ok:true,deals:[{...deal,tc:"12345"},deal,deal]}:{ok:true,open:[],closed:[]};
+      return msg.action==='tc'?{ok:true,deals:[{...deal,tc:"12345"},deal,deal,...(multiple ? [{...deal,id:"77",title:"Otra negociación",url:"https://onoff.bitrix24.es/crm/deal/details/77/"}] : [])]}:{ok:true,open:[],closed:[]};
     }}
   };
   const context=vm.createContext({document,window,Event,MutationObserver:window.MutationObserver,CustomEvent:window.CustomEvent,URL,chrome,location:{origin:'https://onoff.a.ikono.im'},setTimeout,clearTimeout,console});
@@ -44,15 +44,18 @@ test('from the separate Create task menu to a validated draft without writes', a
   search.querySelector('input').value='TC12345-C';
   search.dispatchEvent(new Event('submit'));
   await new Promise(setImmediate);
-  const choices=menuUI.querySelectorAll('li button');
-  assert.equal(choices.length,1);
-  assert.match(choices[0].textContent,/TC12345-C/);
-  choices[0].onclick();
+  if (multiple) {
+    const choices=[...menuUI.querySelectorAll('li button')];
+    assert.equal(choices.length,2);
+    assert.match(choices[0].textContent,/Negociación ficticia/);
+    choices[0].onclick();
+  }
   const dialog=document.querySelector('dialog'), form=roots.get(dialog.firstElementChild).querySelector('form');
   const fields = Object.fromEntries([...form.querySelectorAll("[name]")].map(el => [el.getAttribute("name"), el]));
-  assert.equal(fields.client.value,'Titular ficticio');
-  assert.equal(fields.doc.value,'900.000.001-0');
-  fields.confirm.checked=true;
+  assert.equal(dialog.getAttribute('aria-label'),'Desbloqueo de módulos');
+  assert.deepEqual(Object.keys(fields),['proof']);
+  assert.match(form.querySelector('[data-client]').textContent,/Titular ficticio/);
+  assert.match(form.querySelector('[data-document]').textContent,/900.000.001-0/);
   Object.defineProperty(fields.proof,'files',{configurable:true,value:[]});
   form.dispatchEvent(new Event('submit'));
   await new Promise(setImmediate);

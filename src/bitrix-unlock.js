@@ -99,7 +99,7 @@
     });
   }
 
-  function showTaskTypes(open, query) {
+  function showTaskTypes(open, query, previousTc = '') {
     const dialog = prepareDialog('Crear tarea', open);
     dialog.classList.add('onoff-create-task-open');
     const surface = document.createElement('div');
@@ -153,12 +153,14 @@
             seen.add(record.url); matches.push({deal, record});
           } catch { /* Ignore records that cannot be verified. */ }
         }
+        const select = deal => { if (!dialog.open) return; dialog.close(); showDraft(open, deal, () => showTaskTypes(open, query, tc)); };
+        if (matches.length === 1) { select(matches[0].deal); return; }
         status.textContent = matches.length ? 'Selecciona la negociación correcta.' : 'No encontré una coincidencia exacta. Confirma la TC y su sufijo.';
         for (const {deal,record} of matches) {
           const item = document.createElement('li'), pick = document.createElement('button');
           pick.type='button'; pick.className='card';
           pick.textContent='TC' + record.tc + ' · ' + (clean(deal.title,160) || record.name || 'Negociación');
-          pick.onclick=() => { if (!dialog.open) return; dialog.close(); showDraft(open,deal); };
+          pick.onclick=() => select(deal);
           item.append(pick); list.append(item);
         }
       } catch (error) {
@@ -168,9 +170,10 @@
     root.querySelector('[data-close]').onclick=() => dialog.close();
     dialog.addEventListener('close', () => {revision++;}, {once:true});
     document.body.append(dialog); dialog.showModal();
+    if (previousTc) { field.value = 'TC'+previousTc; kind.onclick(); }
   }
 
-  function showDraft(open, deal) {
+  function showDraft(open, deal, back) {
     const record = fromDeal(deal);
     const dialog = prepareDialog('Desbloqueo de módulos',open);
     dialog.classList.add('onoff-create-task-open');
@@ -186,21 +189,18 @@
           input,textarea,button { font:inherit; padding:.4rem; box-sizing:border-box; }
           input:not([type=checkbox]),textarea { width:100%; }
           .row { display:flex; gap:.5rem; flex-wrap:wrap; }
-          .confirm { display:flex;align-items:center; }
           pre { white-space:pre-wrap; overflow-wrap:anywhere; background:#edf5ef; padding:.6rem; }
           [hidden] { display:none; }
         </style>
         <form>
           <h2>Desbloqueo de módulos</h2>
           <p data-case></p>
-          <label>Nombre del titular <input name="client" maxlength="160" required autocomplete="off"></label>
-          <label>Documento (CC o NIT) <input name="doc" maxlength="32" required autocomplete="off"></label>
-          <label>Observación (opcional) <textarea name="note" rows="2" maxlength="500"></textarea></label>
+          <p data-client></p>
+          <p data-document></p>
           <label>Comprobante de pago <input name="proof" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" required></label>
-          <label class="confirm"><input name="confirm" type="checkbox" required> Confirmo los datos de la negociación seleccionada.</label>
           <p role="status" aria-live="polite" data-status>Vista de prueba: no se envía el comprobante ni se crea una tarea en Bitrix.</p>
           <pre hidden></pre>
-          <div class="row"><button type="submit" data-primary>Validar borrador</button><button type="button" data-close>Cerrar</button></div>
+          <div class="row"><button type="submit" data-primary>Validar borrador</button><button type="button" data-back>Cambiar TC</button><button type="button" data-close>Cerrar</button></div>
         </form>`;
       const form = root.querySelector('form'), output = root.querySelector('pre'), status = root.querySelector('[data-status]');
       const title = root.querySelector('h2');
@@ -208,8 +208,15 @@
       title.id = 'onoff-unlock-heading';
       dialog.setAttribute('aria-label', title.textContent);
       root.querySelector('[data-case]').textContent = 'TC' + record.tc + ' · ' + clean(deal.title, 160);
-      fields.client.value = record.name;
-      fields.doc.value = record.document;
+      root.querySelector('[data-client]').textContent = 'Titular: ' + (record.name || 'No disponible');
+      root.querySelector('[data-document]').textContent = 'Documento: ' + (record.document || 'No disponible');
+      let values;
+      try { values = draft(record, record.name, record.document, ''); }
+      catch {
+        status.textContent = 'Bitrix no devolvió todos los datos del titular. Revisa la negociación antes de continuar.';
+        fields.proof.disabled = true;
+        root.querySelector('[type="submit"]').disabled = true;
+      }
       let revision = 0;
       form.addEventListener('input', () => { revision++; output.hidden = true; output.textContent = ''; });
       form.addEventListener('submit', async (event) => {
@@ -218,8 +225,7 @@
         output.hidden = true;
         output.textContent = '';
         try {
-          if (!fields.confirm.checked) throw Error('Confirma la negociación.');
-          const values = draft(record, fields.client.value, fields.doc.value, fields.note.value);
+          if (!values) return;
           await validateProof(fields.proof.files[0]);
           if (current !== revision || !dialog.open) return;
           output.textContent = values.title + '\n\n' + values.description;
@@ -230,6 +236,7 @@
         }
       });
       root.querySelector('[data-close]').addEventListener('click', () => dialog.close());
+      root.querySelector('[data-back]').onclick = () => { dialog.close(); back(); };
       dialog.addEventListener('close', () => { revision++; }, {once:true});
       document.body.append(dialog);
       dialog.showModal();

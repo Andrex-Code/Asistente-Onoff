@@ -1,6 +1,6 @@
 # Desbloqueo de módulos en Asistente ONOFF
 
-La vista de prueba se abre desde **Crear tarea → Desbloqueo de módulos** (menú del robot, junto a Plantillas) en iKono ONOFF o Bitrix ONOFF. Busca la TC y elige una coincidencia exacta. La negociación seleccionada fija la TC, incluido el sufijo. Confirmar nombre y documento, adjuntar un comprobante de prueba y pulsar **Validar borrador**. Sin comprobante válido no hay borrador listo. La nota es opcional.
+La vista de prueba se abre desde **Crear tarea → Desbloqueo de módulos** (menú del robot, junto a Plantillas) en iKono ONOFF o Bitrix ONOFF. Ingresa la TC y adjunta un comprobante de prueba. Si hay una sola coincidencia exacta, se llenan automáticamente el titular, el documento y el texto. Si hay varias negociaciones exactas, elige la correcta; si faltan datos no se inventan ni se solicita reescribirlos. Pulsa **Validar borrador** para ver el resultado. Sin comprobante válido no hay borrador listo.
 
 Esta rama no envía el archivo, no llama a operaciones de escritura y no crea tareas. No utilizar un comprobante real en pruebas. No reutilizar permisos de consulta ni la credencial del piloto del tipificador para escribir.
 
