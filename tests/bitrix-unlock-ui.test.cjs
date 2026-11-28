@@ -5,7 +5,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { parseHTML } = require('linkedom');
 
-for (const multiple of [false, true, 'demo']) test('Create task without writes, ' + (multiple === 'demo' ? 'local fixture without TC, CRM or routing' : multiple ? 'explicit selection for two exact deals' : 'automatic fill from one exact deal'), async () => {
+for (const multiple of [false, true, 'demo', 'direct']) test('Create task without writes, ' + (multiple === 'demo' ? 'local fixture without TC, CRM or routing' : multiple === true ? 'explicit selection for two exact deals' : multiple === 'direct' ? 'explicit create and persistent link' : 'automatic fill from one exact deal'), async () => {
   const {document, window, Event} = parseHTML('<html><body><div class="ikono-translator-panel"><button data-action="templates">Plantillas</button></div></body></html>');
   const roots = new WeakMap();
   const attach = window.Element.prototype.attachShadow;
@@ -25,11 +25,19 @@ for (const multiple of [false, true, 'demo']) test('Create task without writes, 
     storage:{local:{get:async()=>({})}},
     runtime:{sendMessage: async msg=>{
       messages.push(msg);
-      return msg.action==='tc'?{ok:true,deals:[{...deal,tc:"12345"},deal,deal,...(multiple ? [{...deal,id:"77",title:"Otra negociación",url:"https://onoff.bitrix24.es/crm/deal/details/77/"}] : [])]}:{ok:true,open:[],closed:[]};
+      return msg.action==='tc'?{ok:true,deals:[{...deal,tc:"12345"},deal,deal,...(multiple === true ? [{...deal,id:"77",title:"Otra negociación",url:"https://onoff.bitrix24.es/crm/deal/details/77/"}] : [])]}:{ok:true,open:[],closed:[]};
     }}
   };
   const context=vm.createContext({document,window,Event,MutationObserver:window.MutationObserver,CustomEvent:window.CustomEvent,URL,chrome,location:{origin:'https://onoff.a.ikono.im'},setTimeout,clearTimeout,console,createImageBitmap:async()=>({width:300,height:600,close(){}})});
-  for(const file of ['bitrix-unlock.js','bitrix-search.js']) vm.runInContext(fs.readFileSync(path.join(__dirname,'../src',file),'utf8'),context);
+  vm.runInContext(fs.readFileSync(path.join(__dirname,'../src/bitrix-unlock.js'),'utf8'),context);
+  const writes=[];
+  if (multiple === 'direct') {
+    const mount=context.onoffUnlockPreview.mountLauncher;
+    context.onoffUnlockPreview.mountLauncher=(panel,query)=>mount(panel,query,async request=>{
+      writes.push(request);return {ok:true,taskId:'99901',attachmentVerified:true,crmVerified:true};
+    });
+  }
+  vm.runInContext(fs.readFileSync(path.join(__dirname,'../src/bitrix-search.js'),'utf8'),context);
   const launcher=document.querySelector('[data-action="create-task"]');
   assert.equal(launcher.previousElementSibling.dataset.action,'templates');
   assert.equal(document.querySelector('.onoff-bitrix-search'),null);
@@ -64,12 +72,16 @@ for (const multiple of [false, true, 'demo']) test('Create task without writes, 
   search.querySelector('input').value='TC12345-C';
   search.dispatchEvent(new Event('submit'));
   await new Promise(setImmediate);
-  if (multiple) {
+  if (multiple === true) {
     const choices=[...menuUI.querySelectorAll('li button')];
     assert.equal(choices.length,2);
     assert.match(choices[0].textContent,/Negociación ficticia/);
     choices[0].onclick();
   }
+  assert.match(menuUI.querySelector('[data-confirm-details]').textContent,/TC12345-C/);
+  assert.equal(document.querySelector('dialog'),menu);
+  assert.equal(writes.length,0);
+  menuUI.querySelector('[data-confirm-yes]').onclick();
   const dialog=document.querySelector('dialog'), form=roots.get(dialog.firstElementChild).querySelector('form');
   const fields = Object.fromEntries([...form.querySelectorAll("[name]")].map(el => [el.getAttribute("name"), el]));
   assert.equal(dialog.getAttribute('aria-label'),'Desbloqueo de módulos');
@@ -86,7 +98,25 @@ for (const multiple of [false, true, 'demo']) test('Create task without writes, 
   form.dispatchEvent(new Event('submit'));
   await new Promise(setImmediate);
   assert.match(form.querySelector('pre').textContent,/TC12345-C - DESBLOQUEO DE MÓDULOS/);
-  assert.match(form.querySelector('[data-status]').textContent,/solo se sube cuando lo adjuntas en Bitrix/);
+  if (multiple === 'direct') {
+    assert.equal(form.querySelector('[data-direct]').hidden,false);
+    assert.equal(writes.length,0);
+    const create=form.querySelector('[data-confirm-create]');
+    await Promise.all([create.onclick(),create.onclick()]);
+    assert.equal(writes.length,1);
+    assert.equal(writes[0].record.tc,'12345-C');
+    const resultPanel=document.body.lastElementChild;
+    const resultRoot=roots.get(resultPanel);
+    assert.match(resultRoot.querySelector('h2').textContent,/Tarea creada/);
+    assert.equal(resultRoot.querySelector('a').href,'https://onoff.bitrix24.es/workgroups/group/53/tasks/task/view/99901/');
+    await new Promise(setImmediate);
+    assert.equal(resultPanel.isConnected,true);
+    resultRoot.querySelector('button').onclick();
+    assert.equal(resultPanel.isConnected,false);
+    return;
+  }
+  assert.match(form.querySelector('[data-status]').textContent,/creación directa todavía no está habilitada/);
+  assert.equal(form.querySelector('[data-direct]').hidden,true);
   form.querySelector('[data-proof-preview]').getContext=()=>({drawImage(){}});
   const image=new File([new Uint8Array([137,80,78,71,13,10,26,10])],'demo.png',{type:'image/png'});
   const event=new Event('paste',{cancelable:true});
@@ -134,4 +164,14 @@ test('native handoff fills only the new SAC draft and never saves it', async () 
   assert.deepEqual(counts,{open:1,save:0});
   await panel.querySelector('button').onclick();
   assert.deepEqual(counts,{open:1,save:0});
+});
+
+test('a result requires a valid ID, the attachment and the CRM links', () => {
+  const {confirmedTaskId} = require('../src/bitrix-unlock.js');
+  const verified = {ok:true, taskId:12345, attachmentVerified:true, crmVerified:true};
+  assert.equal(confirmedTaskId(verified),'12345');
+  assert.equal(confirmedTaskId({...verified, attachmentVerified:false}),null);
+  assert.equal(confirmedTaskId({...verified, crmVerified:false}),null);
+  assert.equal(confirmedTaskId({...verified, taskId:'1/../../'}),null);
+  assert.equal(confirmedTaskId({...verified, ok:false}),null);
 });
