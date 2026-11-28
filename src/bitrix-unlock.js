@@ -2,6 +2,10 @@
   'use strict';
   const PORTAL = 'https://onoff.bitrix24.es';
   const HOSTS = new Set([PORTAL, 'https://onoff.a.ikono.im', 'https://onoff.s.ikono.im']);
+  const QA_PATH = '/workgroups/group/53/tasks/';
+  const QA_HASH = '#onoff-prueba-adjunto';
+  const QA_TITLE = '[PRUEBA INTERNA] Carga de imagen';
+  const QA_DESCRIPTION = 'Prueba técnica con imagen ficticia. No acredita un pago y no requiere gestión. No vincular CRM. Dejar en Finalizadas Solicitud.';
   const MAX_BYTES = 8 * 1024 * 1024;
   const signatureTypes = {
     'application/pdf': b => [37, 80, 68, 70, 45].every((x, i) => b[i] === x),
@@ -125,6 +129,7 @@
         <div class="head"><h2>Crear tarea</h2><button type="button" data-close>Cerrar</button></div>
         <p>Elige el tipo de tarea que quieres preparar.</p>
         <button type="button" class="card" data-kind><strong>Desbloqueo de módulos</strong><small>Busca la negociación y prepara el borrador con un comprobante.</small></button>
+        <button type="button" class="card" data-demo><strong>Prueba sin TC</strong><small>Usa una imagen ficticia. Prepara una prueba sin cliente ni Cartera. No guarda automáticamente.</small></button>
         <form hidden>
           <label>Número de TC <input name="tc" maxlength="32" placeholder="Ej. TC5900 o TC6143-C" autocomplete="off" required></label>
           <div class="row"><button type="submit" data-primary>Buscar negociación</button></div>
@@ -140,6 +145,11 @@
     const list = root.querySelector('ul');
     let revision = 0;
     kind.onclick = () => { form.hidden=false; field.focus(); };
+    root.querySelector('[data-demo]').onclick = () => {
+      if (!dialog.open) return;
+      dialog.close();
+      showDraft(open, null, () => showTaskTypes(open, query), true);
+    };
     form.addEventListener('input', () => { revision++; list.replaceChildren(); status.textContent=''; submit.disabled=false; });
     form.addEventListener('submit', async event => {
       event.preventDefault();
@@ -182,8 +192,8 @@
     if (previousTc) { field.value = 'TC'+previousTc; kind.onclick(); }
   }
 
-  function showDraft(open, deal, back) {
-    const record = fromDeal(deal);
+  function showDraft(open, deal, back, isDemo = false) {
+    const record = isDemo ? null : fromDeal(deal);
     const dialog = prepareDialog('Desbloqueo de módulos',open);
     dialog.classList.add('onoff-create-task-open');
       const surface = document.createElement('div');
@@ -217,6 +227,10 @@
           <canvas data-proof-preview hidden role="img" aria-label="Vista previa del comprobante"></canvas>
           <p role="status" aria-live="polite" data-status>Valida el comprobante y continúa en la negociación de Bitrix.</p>
           <pre hidden></pre>
+          <section hidden data-qa-actions>
+            <p>Descarga la imagen ficticia, abre el formulario, adjúntala en <strong>Archivos</strong> y pulsa <strong>Crear</strong> una sola vez. Deja la tarea en <strong>Finalizadas Solicitud</strong>.</p>
+            <div class="row"><button type="button" data-qa-download>Descargar imagen de prueba</button><a data-qa-open target="_blank" rel="noopener noreferrer">Preparar prueba en Bitrix</a></div>
+          </section>
           <section hidden data-handoff aria-label="Continuar en Bitrix">
             <p>En la negociación, crea una tarea, pega el título y la descripción, adjunta el comprobante y guarda. Si copiaste la imagen, pégala en Bitrix antes de usar los botones que copian texto, o vuelve a copiar la imagen.</p>
             <div class="row" style="margin-top:.5rem">
@@ -232,11 +246,15 @@
       const fields = Object.fromEntries([...form.querySelectorAll("[name]")].map(el => [el.getAttribute("name"), el]));
       title.id = 'onoff-unlock-heading';
       dialog.setAttribute('aria-label', title.textContent);
-      root.querySelector('[data-case]').textContent = 'TC' + record.tc + ' · ' + clean(deal.title, 160);
-      root.querySelector('[data-client]').textContent = 'Titular: ' + (record.name || 'No disponible');
-      root.querySelector('[data-document]').textContent = 'Documento: ' + (record.document || 'No disponible');
+      root.querySelector('[data-case]').textContent = isDemo ? 'Prueba de adjunto · Sin TC, sin cliente y sin Cartera' : 'TC' + record.tc + ' · ' + clean(deal.title, 160);
+      root.querySelector('[data-client]').hidden = isDemo;
+      root.querySelector('[data-client]').textContent = isDemo ? '' : 'Titular: ' + (record.name || 'No disponible');
+      root.querySelector('[data-document]').hidden = isDemo;
+      root.querySelector('[data-document]').textContent = isDemo ? '' : 'Documento: ' + (record.document || 'No disponible');
       let values;
-      try { values = draft(record, record.name, record.document, ''); }
+      try {
+        values = isDemo ? {title:QA_TITLE, description:QA_DESCRIPTION} : draft(record, record.name, record.document, '');
+      }
       catch {
         status.textContent = 'Bitrix no devolvió todos los datos del titular. Revisa la negociación antes de continuar.';
         fields.proof.disabled = true;
@@ -244,7 +262,26 @@
         root.querySelector('[type="submit"]').disabled = true;
       }
       const handoff = root.querySelector('[data-handoff]');
-      root.querySelector('[data-open-bitrix]').href = record.url;
+      const qaActions = root.querySelector('[data-qa-actions]');
+      if (isDemo) {
+        root.querySelector('[data-qa-open]').href = PORTAL + QA_PATH + QA_HASH;
+        root.querySelector('[data-qa-download]').onclick = () => {
+          if (!dialog.open || !selectedProof || qaActions.hidden) return;
+          const url = URL.createObjectURL(selectedProof);
+          const a = document.createElement('a');
+          const extension = {'image/png':'png','image/jpeg':'jpg','image/webp':'webp'}[selectedProof.type];
+          a.href = url;
+          a.download = 'ONOFF-PRUEBA-SIN-VALOR.' + extension;
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+        };
+      }
+      if (isDemo) {
+        handoff.remove();
+        status.textContent = 'Modo de prueba: usa solamente una imagen ficticia. Preparar el formulario no guarda una tarea.';
+        root.querySelector('[data-back]').textContent = 'Volver';
+        root.querySelector('[data-primary]').textContent = 'Validar imagen de prueba';
+      } else root.querySelector('[data-open-bitrix]').href = record.url;
       let revision = 0;
       const copy = async key => {
         const current = revision;
@@ -256,8 +293,10 @@
           if (current === revision && dialog.open) status.textContent = 'No se pudo copiar automáticamente. Puedes seleccionar el texto del borrador y copiarlo.';
         }
       };
-      root.querySelector('[data-copy-title]').onclick = () => copy('title');
-      root.querySelector('[data-copy-description]').onclick = () => copy('description');
+      if (!isDemo) {
+        root.querySelector('[data-copy-title]').onclick = () => copy('title');
+        root.querySelector('[data-copy-description]').onclick = () => copy('description');
+      }
       let selectedProof = null;
       const proofState = root.querySelector('[data-proof-state]');
       const proofName = root.querySelector('[data-proof-name]');
@@ -289,6 +328,7 @@
       }
       const resetDraft = () => {
         handoff.hidden = true;
+        qaActions.hidden = true;
         output.hidden = true;
         output.textContent = '';
       };
@@ -306,6 +346,7 @@
         status.textContent = 'Validando comprobante…';
         try {
           await validateProof(file);
+          if (isDemo && !file.type.startsWith('image/')) throw Error('Usa una imagen ficticia para esta prueba.');
           if (current !== revision || !dialog.open) return;
           await showProofPreview(file, current);
           if (current !== revision || !dialog.open) return;
@@ -347,8 +388,9 @@
         }
         output.textContent = values.title + '\n\n' + values.description;
         output.hidden = false;
-        handoff.hidden = false;
-        status.textContent = 'Borrador validado. El comprobante solo se sube cuando lo adjuntas en Bitrix.';
+        handoff.hidden = isDemo;
+        qaActions.hidden = !isDemo;
+        status.textContent = isDemo ? 'Imagen validada. Aún no se creó ninguna tarea en Bitrix.' : 'Borrador validado. El comprobante solo se sube cuando lo adjuntas en Bitrix.';
       });
       root.querySelector('[data-close]').addEventListener('click', () => dialog.close());
       root.querySelector('[data-back]').onclick = () => { dialog.close(); back(); };
@@ -357,6 +399,50 @@
       dialog.showModal();
   }
 
+  function mountQaInBitrix() {
+    if (location.origin !== PORTAL || location.pathname !== QA_PATH || location.hash !== QA_HASH ||
+        document.querySelector('[data-onoff-qa-native]')) return;
+    const panel = document.createElement('section');
+    panel.dataset.onoffQaNative = 'true';
+    panel.style.cssText = 'position:fixed;right:20px;bottom:20px;z-index:12000;padding:12px;max-width:350px;background:#f7faf8;color:#16352b;border:1px solid #8ab09f;border-radius:8px;font:14px system-ui';
+    panel.innerHTML = '<button type="button">Abrir borrador de prueba</button><p role="status">SAC TiendasOn · Sin TC, sin CRM y sin Cartera. No se guardará automáticamente.</p>';
+    const button = panel.querySelector('button'), status = panel.querySelector('p');
+    const stillQa = () => location.origin === PORTAL && location.pathname === QA_PATH && location.hash === QA_HASH;
+    button.onclick = async () => {
+      if (!stillQa() || button.disabled) return;
+      button.disabled = true;
+      try {
+        const one = (root, selector) => {
+          const visible = [...root.querySelectorAll(selector)].filter(e => e.getClientRects().length);
+          return visible.length === 1 ? visible[0] : null;
+        };
+        if ([...document.querySelectorAll('[role="dialog"]')].some(el => el.getClientRects().length)) throw Error('Cierra el formulario abierto antes de iniciar otra prueba.');
+        const start = one(document, '#tasks-buttonAdd');
+        const create = start && [...start.querySelectorAll('button,[role="button"]')].filter(e => e.textContent.trim() === 'Crear' && e.getClientRects().length);
+        if (create?.length !== 1) throw Error('No se encontró el botón Crear de SAC. Abre la tarea manualmente.');
+        create[0].click();
+        let form;
+        for (let n = 0; n < 30 && stillQa(); n++) {
+          form = one(document, '[role="dialog"][aria-label="Detalles de la tarea"]');
+          if (form) break;
+          await new Promise(resolve => setTimeout(resolve, 100));
+        }
+        if (!form || !stillQa()) throw Error('No se pudo identificar el formulario nuevo. No se guardó nada.');
+        if (!one(form,'[aria-label^="Proyecto:"][aria-label$="SAC TiendasOn"]')) throw Error('No se confirmó el proyecto SAC TiendasOn. No se rellenó el formulario.');
+        const title = one(form,'textarea[aria-label="Nombre de la tarea"]');
+        const description = one(form,'[contenteditable="true"][aria-label="Texto del mensaje"]');
+        if (!title || !description || title.value.trim() || description.textContent.trim()) throw Error('El formulario no está vacío o cambió. No se sobrescribió nada.');
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(title, QA_TITLE);
+        title.dispatchEvent(new Event('input',{bubbles:true}));
+        description.focus();
+        document.execCommand('insertText', false, QA_DESCRIPTION);
+        if (title.value !== QA_TITLE || !description.textContent.includes(QA_DESCRIPTION)) throw Error('No se completaron los campos. Revisa el borrador antes de guardar.');
+        status.textContent = 'Borrador listo. Adjunta la imagen ficticia en Archivos, guarda una sola vez y mueve la tarea a Finalizadas Solicitud.';
+      } catch (error) { status.textContent = error.message; }
+      finally { button.disabled = false; }
+    };
+    document.body.append(panel);
+  }
   if (typeof module !== 'undefined' && module.exports) module.exports = { fromDeal, draft, validateProof, proofFromClipboard };
-  else globalThis.onoffUnlockPreview = { mountLauncher };
+  else { globalThis.onoffUnlockPreview = { mountLauncher }; mountQaInBitrix(); }
 })();
