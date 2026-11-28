@@ -48,7 +48,7 @@ for (const multiple of [false, true, 'demo', 'direct']) test('Create task withou
   const menuUI=roots.get(menu.firstElementChild);
   if (multiple === 'demo') {
     const original=chrome.runtime.sendMessage;
-    chrome.runtime.sendMessage=async req=> req.type==='ONOFF_BITRIX_UNLOCK_WRITE' && req.request.mode==='qa' ? (messages.push(req),{ok:true,taskId:'99902',attachmentVerified:true,stage:'Finalizadas Solicitud'}) : original(req);
+    chrome.runtime.sendMessage=async req=> req.type==='ONOFF_BITRIX_QA_CREATE' ? (messages.push(req),{ok:true,taskId:'99902',attachmentVerified:true,stage:'Finalizadas Solicitud'}) : original(req);
     menuUI.querySelector('[data-demo]').onclick();
     const demo=document.querySelector('dialog'), root=roots.get(demo.firstElementChild);
     assert.match(root.querySelector('h2').textContent,/Prueba sin TC/);
@@ -56,7 +56,7 @@ for (const multiple of [false, true, 'demo', 'direct']) test('Create task withou
     const create=root.querySelector('[data-create]');
     await Promise.all([create.onclick(),create.onclick()]);
     assert.equal(messages.length,1);
-    assert.equal(messages[0].request.confirmed,true);
+    assert.equal(messages[0].type,'ONOFF_BITRIX_QA_CREATE');
     const result=roots.get(document.body.lastElementChild);
     assert.equal(result.querySelector('a').href,'https://onoff.bitrix24.es/workgroups/group/53/tasks/task/view/99902/');
     return;

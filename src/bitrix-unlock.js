@@ -427,7 +427,7 @@
     const root=surface.attachShadow({mode:'closed'});
     root.innerHTML = `<style>${theme} section{display:grid;gap:.85rem;width:min(26rem,76vw)}</style>
       <section><div class="head"><h2>Prueba sin TC</h2><button type="button" data-close aria-label="Cerrar">×</button></div>
-      <p>Creará una tarea con una imagen ficticia, sin cliente ni TC, en <strong>SAC TiendasOn → Finalizadas Solicitud</strong>. No pasa por Cartera.</p>
+      <p>Pegará una imagen ficticia en la descripción y creará una tarea sin cliente ni TC en <strong>SAC TiendasOn → Finalizadas Solicitud</strong>. No pasa por Cartera.</p>
       <p role="status" aria-live="polite"></p>
       <div class="row"><button type="button" data-create data-primary>Confirmar y crear prueba</button><button type="button" data-check>Consultar resultado</button><button type="button" data-back>Volver</button></div></section>`;
     const create=root.querySelector('[data-create]'), check=root.querySelector('[data-check]'), close=root.querySelector('[data-close]'), goBack=root.querySelector('[data-back]'), status=root.querySelector('[role="status"]');
@@ -438,7 +438,7 @@
       for (const el of [create,check,close,goBack]) el.disabled=true;
       status.textContent=!checking?'Preparando el adjunto y la tarea en Bitrix…':'Consultando el radicado de la prueba…';
       try {
-        const result=await sendUnlock({mode:'qa',confirmed:!checking,check:checking});
+        const result=await chrome.runtime.sendMessage({type:checking?'ONOFF_BITRIX_QA_CHECK':'ONOFF_BITRIX_QA_CREATE'});
         const id=String(result?.taskId??'');
         if(result?.ok===true && result.attachmentVerified===true && result.stage==='Finalizadas Solicitud' && /^[1-9][0-9]{0,14}$/.test(id)) {
           dialog.close();

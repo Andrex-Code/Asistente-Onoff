@@ -19,3 +19,7 @@ Una vez aprobada la prueba, confirmar con SAC la taxonomía de desbloqueo y el r
 El punto de entrada solo llama a métodos fijos de Bitrix. Verifica el WebDAV mediante la asociación del archivo, no por el nombre solamente. Los errores inciertos conservan la reserva; no se repite automáticamente `tasks.task.add`. La misma operación puede recuperar un radicado por su identificador de integración. Los fallos de verificación no son éxito.
 
 Para la prueba solamente, se puede reutilizar la conexión de servidor ya usada por Tipificador: `BITRIX_UNLOCK_QA_USE_TIPIFICADOR=true`. Si no se configura una carpeta explícita, la prueba busca el Drive de SAC TiendasOn por ID de grupo, exige una única coincidencia y usa su raíz para el archivo ficticio. Esta excepción nunca se usa en modo real. Si el webhook no tiene permiso sobre Drive, la prueba se detiene sin crear una tarea sin comprobante.
+
+## Prueba por el editor nativo
+
+El botón **Prueba sin TC** de MAIN usa la sesión del asesor en Bitrix, no el webhook. Abre el editor detallado de SAC desde su tablero, pega una imagen ficticia en la descripción y comprueba la vista previa antes de guardar. No requiere cambiar permisos de TI y no utiliza fotos de clientes. Si Bitrix asigna nombres como `clipboard (1).png`, sigue verificando que sea el único adjunto y que aparezca dentro del editor. El guardado se reserva antes de hacer clic; una recarga no repite el envío. El flujo de clientes sigue desactivado hasta validar ese recorrido.
