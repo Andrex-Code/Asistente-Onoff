@@ -95,7 +95,7 @@
     return dialog;
   }
 
-  function mountLauncher(panel, query) {
+  function mountLauncher(panel, query, createTask) {
     if (!HOSTS.has(location.origin) || !panel || panel.querySelector('[data-action="create-task"]')) return;
     const open = document.createElement('button');
     open.type = 'button';
@@ -108,11 +108,11 @@
     open.addEventListener('click', event => {
       event.preventDefault(); event.stopPropagation();
       if (document.querySelector('dialog.onoff-create-task-open')) return;
-      showTaskTypes(open, query);
+      showTaskTypes(open, query, '', createTask);
     });
   }
 
-  function showTaskTypes(open, query, previousTc = '') {
+  function showTaskTypes(open, query, previousTc = '', createTask) {
     const dialog = prepareDialog('Crear tarea', open);
     dialog.classList.add('onoff-create-task-open');
     const surface = document.createElement('div');
@@ -136,6 +136,10 @@
         </form>
         <p role="status" aria-live="polite"></p>
         <ul></ul>
+        <section hidden data-confirm-tc>
+          <p data-confirm-details></p>
+          <div class="row"><button type="button" data-confirm-yes data-primary>Sí, confirmar TC</button><button type="button" data-confirm-no>Corregir TC</button></div>
+        </section>
       </main>`;
     const kind = root.querySelector('[data-kind]');
     const form = root.querySelector('form');
@@ -143,20 +147,29 @@
     const submit = form.querySelector('button');
     const status = root.querySelector('[role="status"]');
     const list = root.querySelector('ul');
+    const confirmation = root.querySelector('[data-confirm-tc]');
+    const confirmYes = root.querySelector('[data-confirm-yes]');
+    const resetConfirmation = () => {
+      confirmation.hidden = true;
+      confirmYes.onclick = null;
+      root.querySelector('[data-confirm-details]').textContent = '';
+    };
+    root.querySelector('[data-confirm-no]').onclick = () => { resetConfirmation(); field.focus(); field.select?.(); };
     let revision = 0;
     kind.onclick = () => { form.hidden=false; field.focus(); };
     root.querySelector('[data-demo]').onclick = () => {
       if (!dialog.open) return;
       dialog.close();
-      showDraft(open, null, () => showTaskTypes(open, query), true);
+      showDraft(open, null, () => showTaskTypes(open, query, '', createTask), true);
     };
-    form.addEventListener('input', () => { revision++; list.replaceChildren(); status.textContent=''; submit.disabled=false; });
+    form.addEventListener('input', () => { revision++; list.replaceChildren(); resetConfirmation(); status.textContent=''; submit.disabled=false; });
     form.addEventListener('submit', async event => {
       event.preventDefault();
       if (submit.disabled) return;
       const tc = normalizeTc(field.value);
       const version = ++revision;
       list.replaceChildren();
+      resetConfirmation();
       if (!TC_FORMAT.test(tc)) { status.textContent='Escribe una TC válida, incluido el sufijo si aplica.'; return; }
       submit.disabled = true;
       status.textContent = 'Consultando Bitrix…';
@@ -172,14 +185,26 @@
             seen.add(record.url); matches.push({deal, record});
           } catch { /* Ignore records that cannot be verified. */ }
         }
-        const select = deal => { if (!dialog.open) return; dialog.close(); showDraft(open, deal, () => showTaskTypes(open, query, tc)); };
-        if (matches.length === 1) { select(matches[0].deal); return; }
+        const select = ({deal, record}) => {
+          if (!dialog.open || version !== revision) return;
+          const name = clean(deal.title, 160) || 'Negociación';
+          root.querySelector('[data-confirm-details]').textContent =
+            '¿Confirmas TC' + record.tc + ' · ' + name + (record.name ? ' · Titular: ' + record.name : '') + '?';
+          confirmation.hidden = false;
+          confirmYes.onclick = () => {
+            if (version !== revision || !dialog.open) return;
+            dialog.close();
+            showDraft(open, deal, () => showTaskTypes(open, query, tc, createTask), false, createTask);
+          };
+          confirmYes.focus();
+        };
+        if (matches.length === 1) { status.textContent = 'Revisa la TC y el titular antes de seguir.'; select(matches[0]); return; }
         status.textContent = matches.length ? 'Selecciona la negociación correcta.' : 'No encontré una coincidencia exacta. Confirma la TC y su sufijo.';
         for (const {deal,record} of matches) {
           const item = document.createElement('li'), pick = document.createElement('button');
           pick.type='button'; pick.className='card';
           pick.textContent='TC' + record.tc + ' · ' + (clean(deal.title,160) || record.name || 'Negociación');
-          pick.onclick=() => select(deal);
+          pick.onclick=() => select({deal, record});
           item.append(pick); list.append(item);
         }
       } catch (error) {
@@ -192,7 +217,7 @@
     if (previousTc) { field.value = 'TC'+previousTc; kind.onclick(); }
   }
 
-  function showDraft(open, deal, back, isDemo = false) {
+  function showDraft(open, deal, back, isDemo = false, createTask) {
     const record = isDemo ? null : fromDeal(deal);
     const dialog = prepareDialog('Desbloqueo de módulos',open);
     dialog.classList.add('onoff-create-task-open');
@@ -230,6 +255,9 @@
           <section hidden data-qa-actions>
             <p>Descarga la imagen ficticia, abre el formulario, adjúntala en <strong>Archivos</strong> y pulsa <strong>Crear</strong> una sola vez. Deja la tarea en <strong>Finalizadas Solicitud</strong>.</p>
             <div class="row"><button type="button" data-qa-download>Descargar imagen de prueba</button><a data-qa-open target="_blank" rel="noopener noreferrer">Preparar prueba en Bitrix</a></div>
+          </section>
+          <section hidden data-direct>
+            <button type="button" data-confirm-create data-primary>Confirmar y crear tarea</button>
           </section>
           <section hidden data-handoff aria-label="Continuar en Bitrix">
             <p>En la negociación, crea una tarea, pega el título y la descripción, adjunta el comprobante y guarda. Si copiaste la imagen, pégala en Bitrix antes de usar los botones que copian texto, o vuelve a copiar la imagen.</p>
@@ -298,6 +326,42 @@
         root.querySelector('[data-copy-description]').onclick = () => copy('description');
       }
       let selectedProof = null;
+      let submitting = false;
+      let outcomeUncertain = false;
+      let directReady = false;
+      const direct = root.querySelector('[data-direct]');
+      const create = root.querySelector('[data-confirm-create]');
+      const goBack = root.querySelector('[data-back]');
+      const close = root.querySelector('[data-close]');
+      const submit = root.querySelector('[type="submit"]');
+      const clear = root.querySelector('[data-clear-proof]');
+      create.onclick = async () => {
+        if (isDemo || !dialog.open || !directReady || !selectedProof || submitting || outcomeUncertain || typeof createTask !== 'function') return;
+        submitting = true;
+        for (const el of [create, fields.proof, fields.pasteProof, goBack, close, submit, clear]) el.disabled = true;
+        status.textContent = 'Creando la tarea en Bitrix…';
+        try {
+          const result = await createTask({ record, draft: values, proof: selectedProof });
+          const id = confirmedTaskId(result);
+          if (!id) {
+            const problem = Error('Bitrix no confirmó la tarea y el adjunto. Revisa el resultado antes de volver a crearla.');
+            problem.code = result?.saved === false ? 'NOT_SAVED' : 'UNCONFIRMED';
+            throw problem;
+          }
+          dialog.close();
+          showTaskResult(id);
+        } catch (error) {
+          outcomeUncertain = error?.code !== 'NOT_SAVED';
+          status.textContent = outcomeUncertain
+            ? 'No pude confirmar el resultado. Revisa Bitrix antes de crear otra tarea.'
+            : 'No se creó la tarea. Revisa el borrador y vuelve a intentar.';
+        } finally {
+          submitting = false;
+          for (const el of [fields.proof, fields.pasteProof, goBack, close, submit, clear]) el.disabled = false;
+          create.disabled = outcomeUncertain;
+        }
+      };
+      dialog.addEventListener('cancel', event => { if (submitting) event.preventDefault(); });
       const proofState = root.querySelector('[data-proof-state]');
       const proofName = root.querySelector('[data-proof-name]');
       const preview = root.querySelector('[data-proof-preview]');
@@ -327,6 +391,8 @@
         }
       }
       const resetDraft = () => {
+        directReady = false;
+        direct.hidden = true;
         handoff.hidden = true;
         qaActions.hidden = true;
         output.hidden = true;
@@ -388,15 +454,41 @@
         }
         output.textContent = values.title + '\n\n' + values.description;
         output.hidden = false;
-        handoff.hidden = isDemo;
+        const canCreate = !isDemo && typeof createTask === 'function';
+        directReady = canCreate;
+        direct.hidden = !canCreate;
+        handoff.hidden = isDemo || canCreate;
         qaActions.hidden = !isDemo;
-        status.textContent = isDemo ? 'Imagen validada. Aún no se creó ninguna tarea en Bitrix.' : 'Borrador validado. El comprobante solo se sube cuando lo adjuntas en Bitrix.';
+        status.textContent = isDemo ? 'Imagen validada. Aún no se creó ninguna tarea en Bitrix.' : canCreate
+          ? 'Revisa el borrador y confirma para crear la tarea.'
+          : 'Borrador validado. La creación directa todavía no está habilitada. Continúa en Bitrix.';
       });
       root.querySelector('[data-close]').addEventListener('click', () => dialog.close());
       root.querySelector('[data-back]').onclick = () => { dialog.close(); back(); };
       dialog.addEventListener('close', () => { revision++; selectedProof = null; fields.proof.value = ''; clearPreview(); }, {once:true});
       document.body.append(dialog);
       dialog.showModal();
+  }
+
+  function confirmedTaskId(result) {
+    const id = String(result?.taskId ?? '');
+    return result?.ok === true && result?.attachmentVerified === true && result?.crmVerified === true &&
+      /^[1-9][0-9]{0,14}$/.test(id) ? id : null;
+  }
+  function showTaskResult(id) {
+    if (!/^[1-9][0-9]{0,14}$/.test(id)) return;
+    const panel = document.createElement('section');
+    panel.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:2147483647;max-width:calc(100vw - 32px);';
+    const root = panel.attachShadow({mode:'closed'});
+    root.innerHTML = `<style>${theme} article {display:grid;gap:.65rem;background:#fff;border:1px solid #8ab09f;border-radius:12px;padding:1rem;box-shadow:0 4px 20px #0002} article a {color:#195b47;font-weight:600}</style>
+      <article aria-label="Tarea creada"><div class="head"><h2>Tarea creada</h2><button type="button" aria-label="Cerrar resultado">×</button></div>
+      <a target="_blank" rel="noopener noreferrer"></a></article>`;
+    const link = root.querySelector('a');
+    link.href = PORTAL + QA_PATH + 'task/view/' + id + '/';
+    link.textContent = 'Abrir tarea #' + id + ' en Bitrix';
+    root.querySelector('button').onclick = () => panel.remove();
+    document.body.append(panel);
+    link.focus();
   }
 
   function mountQaInBitrix() {
@@ -443,6 +535,6 @@
     };
     document.body.append(panel);
   }
-  if (typeof module !== 'undefined' && module.exports) module.exports = { fromDeal, draft, validateProof, proofFromClipboard };
+  if (typeof module !== 'undefined' && module.exports) module.exports = { fromDeal, draft, validateProof, proofFromClipboard, confirmedTaskId };
   else { globalThis.onoffUnlockPreview = { mountLauncher }; mountQaInBitrix(); }
 })();
