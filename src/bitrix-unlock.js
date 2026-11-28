@@ -198,8 +198,16 @@
           <p data-client></p>
           <p data-document></p>
           <label>Comprobante de pago <input name="proof" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" required></label>
-          <p role="status" aria-live="polite" data-status>Vista de prueba: no se envía el comprobante ni se crea una tarea en Bitrix.</p>
+          <p role="status" aria-live="polite" data-status>Valida el comprobante y continúa en la negociación de Bitrix.</p>
           <pre hidden></pre>
+          <section hidden data-handoff aria-label="Continuar en Bitrix">
+            <p>En la negociación, crea una tarea, pega el título y la descripción, adjunta el comprobante desde tu equipo y guarda.</p>
+            <div class="row" style="margin-top:.5rem">
+              <button type="button" data-copy-title>Copiar título</button>
+              <button type="button" data-copy-description>Copiar descripción</button>
+              <a data-open-bitrix target="_blank" rel="noopener noreferrer">Abrir negociación en Bitrix</a>
+            </div>
+          </section>
           <div class="row"><button type="submit" data-primary>Validar borrador</button><button type="button" data-back>Cambiar TC</button><button type="button" data-close>Cerrar</button></div>
         </form>`;
       const form = root.querySelector('form'), output = root.querySelector('pre'), status = root.querySelector('[data-status]');
@@ -217,11 +225,26 @@
         fields.proof.disabled = true;
         root.querySelector('[type="submit"]').disabled = true;
       }
+      const handoff = root.querySelector('[data-handoff]');
+      root.querySelector('[data-open-bitrix]').href = record.url;
       let revision = 0;
-      form.addEventListener('input', () => { revision++; output.hidden = true; output.textContent = ''; });
+      const copy = async key => {
+        const current = revision;
+        if (!values || handoff.hidden || !dialog.open) return;
+        try {
+          await navigator.clipboard.writeText(values[key]);
+          if (current === revision && dialog.open) status.textContent = key === 'title' ? 'Título copiado.' : 'Descripción copiada.';
+        } catch {
+          if (current === revision && dialog.open) status.textContent = 'No se pudo copiar automáticamente. Puedes seleccionar el texto del borrador y copiarlo.';
+        }
+      };
+      root.querySelector('[data-copy-title]').onclick = () => copy('title');
+      root.querySelector('[data-copy-description]').onclick = () => copy('description');
+      form.addEventListener('input', () => { revision++; handoff.hidden = true; output.hidden = true; output.textContent = ''; status.textContent = 'Valida el comprobante y continúa en la negociación de Bitrix.'; });
       form.addEventListener('submit', async (event) => {
         event.preventDefault();
         const current = ++revision;
+        handoff.hidden = true;
         output.hidden = true;
         output.textContent = '';
         try {
@@ -230,7 +253,8 @@
           if (current !== revision || !dialog.open) return;
           output.textContent = values.title + '\n\n' + values.description;
           output.hidden = false;
-          status.textContent = 'Borrador validado. Esta versión de prueba no crea tareas.';
+          handoff.hidden = false;
+          status.textContent = 'Borrador validado. El comprobante solo se sube cuando lo adjuntas en Bitrix.';
         } catch (error) {
           if (current === revision && dialog.open) status.textContent = error.message;
         }
