@@ -229,7 +229,9 @@
     function select(index) {
       buttons.forEach((button, i) => { button.setAttribute('aria-selected', String(i === index)); button.tabIndex = i === index ? 0 : -1; panels[i].hidden = i !== index; });
     }
-    select(0); article.append(tabs, ...panels); return article;
+    select(0); article.append(tabs, ...panels);
+    globalThis.onoffUnlockPreview?.mount(article, deal);
+    return article;
   }
 
   async function loadClientTasks(tc, generation) {

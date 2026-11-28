@@ -38,6 +38,7 @@
         "src/panel-position-fix.js",
         "src/assistant-chat.js",
         "src/assistant-enhancements.js",
+        "src/bitrix-unlock.js",
         "src/bitrix-search.js",
         "src/followups.js",
         "src/window-layout-fix.js",
