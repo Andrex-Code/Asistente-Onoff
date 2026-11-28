@@ -52,6 +52,7 @@
   const reason=missingReason?'Motivo de contacto pendiente de completar por el asesor.':recordedDialogs.get(dialog)?.reason||window.__onoffPreparationError||
    (preparationFailure?.dialog===dialog&&preparationFailure.room===room&&preparationFailure.category===category&&preparationFailure.detail===detail?preparationFailure.reason:'')||
    (/(?:No hay textos verificables|No se pudo generar|agotó el tiempo)/i.test(generation)?generation:'')||
+   (snapshot && !snapshot.dealId && !/^\d{10,15}$/.test(snapshot.phone || '') ? 'Atención sin teléfono ni negociación verificada. Si conoces la TC, valídala; si no, guarda el caso Por revisar antes de cerrar. La tarea en Bitrix quedará pendiente.' : '')||
    (Date.now()-fallback.startedAt>=65000?'La revisión de la atención sigue pendiente. Verifica la identidad y el resumen antes de reintentar.':'');
   return reason?{...fallback,reason,snapshot,context,manual}:null;
  }
