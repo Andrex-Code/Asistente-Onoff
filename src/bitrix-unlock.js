@@ -125,6 +125,7 @@
         <div class="head"><h2>Crear tarea</h2><button type="button" data-close>Cerrar</button></div>
         <p>Elige el tipo de tarea que quieres preparar.</p>
         <button type="button" class="card" data-kind><strong>Desbloqueo de módulos</strong><small>Busca la negociación y prepara el borrador con un comprobante.</small></button>
+        <button type="button" class="card" data-demo><strong>Prueba sin TC</strong><small>Usa una imagen ficticia. No crea ni envía tareas.</small></button>
         <form hidden>
           <label>Número de TC <input name="tc" maxlength="32" placeholder="Ej. TC5900 o TC6143-C" autocomplete="off" required></label>
           <div class="row"><button type="submit" data-primary>Buscar negociación</button></div>
@@ -140,6 +141,11 @@
     const list = root.querySelector('ul');
     let revision = 0;
     kind.onclick = () => { form.hidden=false; field.focus(); };
+    root.querySelector('[data-demo]').onclick = () => {
+      if (!dialog.open) return;
+      dialog.close();
+      showDraft(open, null, () => showTaskTypes(open, query), true);
+    };
     form.addEventListener('input', () => { revision++; list.replaceChildren(); status.textContent=''; submit.disabled=false; });
     form.addEventListener('submit', async event => {
       event.preventDefault();
@@ -182,8 +188,8 @@
     if (previousTc) { field.value = 'TC'+previousTc; kind.onclick(); }
   }
 
-  function showDraft(open, deal, back) {
-    const record = fromDeal(deal);
+  function showDraft(open, deal, back, isDemo = false) {
+    const record = isDemo ? null : fromDeal(deal);
     const dialog = prepareDialog('Desbloqueo de módulos',open);
     dialog.classList.add('onoff-create-task-open');
       const surface = document.createElement('div');
@@ -232,11 +238,15 @@
       const fields = Object.fromEntries([...form.querySelectorAll("[name]")].map(el => [el.getAttribute("name"), el]));
       title.id = 'onoff-unlock-heading';
       dialog.setAttribute('aria-label', title.textContent);
-      root.querySelector('[data-case]').textContent = 'TC' + record.tc + ' · ' + clean(deal.title, 160);
-      root.querySelector('[data-client]').textContent = 'Titular: ' + (record.name || 'No disponible');
-      root.querySelector('[data-document]').textContent = 'Documento: ' + (record.document || 'No disponible');
+      root.querySelector('[data-case]').textContent = isDemo ? 'Prueba de adjunto · Sin TC, sin cliente y sin Cartera' : 'TC' + record.tc + ' · ' + clean(deal.title, 160);
+      root.querySelector('[data-client]').hidden = isDemo;
+      root.querySelector('[data-client]').textContent = isDemo ? '' : 'Titular: ' + (record.name || 'No disponible');
+      root.querySelector('[data-document]').hidden = isDemo;
+      root.querySelector('[data-document]').textContent = isDemo ? '' : 'Documento: ' + (record.document || 'No disponible');
       let values;
-      try { values = draft(record, record.name, record.document, ''); }
+      try {
+        values = isDemo ? {title:'[PRUEBA INTERNA] Carga de imagen', description:'Datos ficticios. Sin vínculo CRM ni escalamiento. No acredita un pago.'} : draft(record, record.name, record.document, '');
+      }
       catch {
         status.textContent = 'Bitrix no devolvió todos los datos del titular. Revisa la negociación antes de continuar.';
         fields.proof.disabled = true;
@@ -244,7 +254,12 @@
         root.querySelector('[type="submit"]').disabled = true;
       }
       const handoff = root.querySelector('[data-handoff]');
-      root.querySelector('[data-open-bitrix]').href = record.url;
+      if (isDemo) {
+        handoff.remove();
+        status.textContent = 'Modo de prueba: usa solamente una imagen ficticia. Nada se envía.';
+        root.querySelector('[data-back]').textContent = 'Volver';
+        root.querySelector('[data-primary]').textContent = 'Ver resultado de prueba';
+      } else root.querySelector('[data-open-bitrix]').href = record.url;
       let revision = 0;
       const copy = async key => {
         const current = revision;
@@ -256,8 +271,10 @@
           if (current === revision && dialog.open) status.textContent = 'No se pudo copiar automáticamente. Puedes seleccionar el texto del borrador y copiarlo.';
         }
       };
-      root.querySelector('[data-copy-title]').onclick = () => copy('title');
-      root.querySelector('[data-copy-description]').onclick = () => copy('description');
+      if (!isDemo) {
+        root.querySelector('[data-copy-title]').onclick = () => copy('title');
+        root.querySelector('[data-copy-description]').onclick = () => copy('description');
+      }
       let selectedProof = null;
       const proofState = root.querySelector('[data-proof-state]');
       const proofName = root.querySelector('[data-proof-name]');
@@ -347,8 +364,8 @@
         }
         output.textContent = values.title + '\n\n' + values.description;
         output.hidden = false;
-        handoff.hidden = false;
-        status.textContent = 'Borrador validado. El comprobante solo se sube cuando lo adjuntas en Bitrix.';
+        handoff.hidden = isDemo;
+        status.textContent = isDemo ? 'Prueba local lista. No se creó ninguna tarea en Bitrix.' : 'Borrador validado. El comprobante solo se sube cuando lo adjuntas en Bitrix.';
       });
       root.querySelector('[data-close]').addEventListener('click', () => dialog.close());
       root.querySelector('[data-back]').onclick = () => { dialog.close(); back(); };
