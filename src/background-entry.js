@@ -3,3 +3,5 @@ import './background.js';
 import './followups-transport.js';
 import './bitrix-transport.js';
 import './scan-transport.js';
+
+import './bitrix-qa-transport.js';

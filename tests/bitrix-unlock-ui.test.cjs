@@ -46,23 +46,17 @@ for (const multiple of [false, true, 'demo', 'direct']) test('Create task withou
   assert.equal(menu.getAttribute('aria-label'),'Crear tarea');
   const menuUI=roots.get(menu.firstElementChild);
   if (multiple === 'demo') {
+    const original=chrome.runtime.sendMessage;
+    chrome.runtime.sendMessage=async req=> req.type==='ONOFF_BITRIX_QA_CREATE' ? (messages.push(req),{ok:true,taskId:'99902',attachmentVerified:true,stage:'Finalizadas Solicitud'}) : original(req);
     menuUI.querySelector('[data-demo]').onclick();
-    const demo=document.querySelector('dialog'), draft=roots.get(demo.firstElementChild).querySelector('form');
-    assert.equal(draft.querySelector('[data-open-bitrix]'),null);
-    assert.equal(draft.querySelector('[data-client]').hidden,true);
-    assert.match(draft.querySelector('[data-case]').textContent,/Sin TC, sin cliente y sin Cartera/);
-    draft.querySelector('[data-proof-preview]').getContext=()=>({drawImage(){}});
-    const image=new File([new Uint8Array([137,80,78,71,13,10,26,10])],'ficticia.png',{type:'image/png'});
-    const paste=new Event('paste',{cancelable:true});
-    Object.defineProperty(paste,'clipboardData',{value:{files:[image]}});
-    draft.querySelector('[name="pasteProof"]').dispatchEvent(paste);
-    await new Promise(setImmediate);
-    draft.dispatchEvent(new Event('submit'));
-    assert.match(draft.querySelector('pre').textContent,/PRUEBA INTERNA/);
-    assert.match(draft.querySelector('[data-status]').textContent,/no se creó ninguna tarea/);
-    assert.equal(draft.querySelector('[data-qa-actions]').hidden,false);
-    assert.equal(draft.querySelector('[data-qa-open]').href,'https://onoff.bitrix24.es/workgroups/group/53/tasks/#onoff-prueba-adjunto');
+    const demo=document.querySelector('dialog'), root=roots.get(demo.firstElementChild);
+    assert.match(root.querySelector('h2').textContent,/Prueba sin TC/);
     assert.equal(messages.length,0);
+    const create=root.querySelector('[data-create]');
+    await Promise.all([create.onclick(),create.onclick()]);
+    assert.deepEqual(messages.map(m=>m.type),['ONOFF_BITRIX_QA_CREATE']);
+    const result=roots.get(document.body.lastElementChild);
+    assert.equal(result.querySelector('a').href,'https://onoff.bitrix24.es/workgroups/group/53/tasks/task/view/99902/');
     return;
   }
   const search=menuUI.querySelector('form');

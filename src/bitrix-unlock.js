@@ -160,7 +160,7 @@
     root.querySelector('[data-demo]').onclick = () => {
       if (!dialog.open) return;
       dialog.close();
-      showDraft(open, null, () => showTaskTypes(open, query, '', createTask), true);
+      showQaRun(open, () => showTaskTypes(open, query, '', createTask));
     };
     form.addEventListener('input', () => { revision++; list.replaceChildren(); resetConfirmation(); status.textContent=''; submit.disabled=false; });
     form.addEventListener('submit', async event => {
@@ -468,6 +468,42 @@
       dialog.addEventListener('close', () => { revision++; selectedProof = null; fields.proof.value = ''; clearPreview(); }, {once:true});
       document.body.append(dialog);
       dialog.showModal();
+  }
+
+  function showQaRun(open, back) {
+    const dialog = prepareDialog('Prueba sin TC',open);
+    dialog.classList.add('onoff-create-task-open');
+    const surface=document.createElement('div');
+    dialog.append(surface);
+    const root=surface.attachShadow({mode:'closed'});
+    root.innerHTML = `<style>${theme} section{display:grid;gap:.85rem;width:min(26rem,76vw)}</style>
+      <section><div class="head"><h2>Prueba sin TC</h2><button type="button" data-close aria-label="Cerrar">×</button></div>
+      <p>Creará una tarea con una imagen ficticia, sin cliente ni TC, en <strong>SAC TiendasOn → Finalizadas Solicitud</strong>. No pasa por Cartera.</p>
+      <p role="status" aria-live="polite"></p>
+      <div class="row"><button type="button" data-create data-primary>Confirmar y crear prueba</button><button type="button" data-check>Consultar resultado</button><button type="button" data-back>Volver</button></div></section>`;
+    const create=root.querySelector('[data-create]'), check=root.querySelector('[data-check]'), close=root.querySelector('[data-close]'), goBack=root.querySelector('[data-back]'), status=root.querySelector('[role="status"]');
+    let pending=false;
+    const run=async type=>{
+      if (!dialog.open || pending) return;
+      pending=true;
+      for (const el of [create,check,close,goBack]) el.disabled=true;
+      status.textContent=type==='ONOFF_BITRIX_QA_CREATE'?'Preparando el adjunto y la tarea en Bitrix…':'Consultando el radicado de la prueba…';
+      try {
+        const result=await chrome.runtime.sendMessage({type});
+        const id=String(result?.taskId??'');
+        if(result?.ok===true && result.attachmentVerified===true && result.stage==='Finalizadas Solicitud' && /^[1-9][0-9]{0,14}$/.test(id)) {
+          dialog.close();
+          showTaskResult(id);
+        } else status.textContent=result?.error||'Bitrix no confirmó la prueba.';
+      } catch { status.textContent='No se confirmó el resultado. Consulta el radicado antes de reintentar.'; }
+      finally { pending=false;for(const el of [create,check,close,goBack])el.disabled=false; }
+    };
+    create.onclick=()=>run('ONOFF_BITRIX_QA_CREATE');
+    check.onclick=()=>run('ONOFF_BITRIX_QA_CHECK');
+    close.onclick=()=>dialog.close();
+    goBack.onclick=()=>{dialog.close();back();};
+    dialog.addEventListener('cancel',event=>{if(pending)event.preventDefault();});
+    document.body.append(dialog);dialog.showModal();
   }
 
   function confirmedTaskId(result) {
