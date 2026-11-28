@@ -52,23 +52,134 @@
     }
   }
 
-  function mount(container, deal) {
-    if (!HOSTS.has(location.origin)) return;
-    let record;
-    try { record = fromDeal(deal); } catch { return; }
+
+  const TC_FORMAT = /^\d{3,10}(?:-[A-Z0-9]{1,5}){0,4}$/;
+  const normalizeTc = value => clean(value,32).toUpperCase().replace(/^TC[\s:-]*/,'').replace(/\s+/g,'');
+  const panelStyle = `
+    color-scheme: light; color:#16352b; background:#f7faf8;
+    border:1px solid #8ab09f; border-radius:16px; padding:18px;
+    max-width:calc(100vw - 24px); max-height:calc(100vh - 24px);
+    box-sizing:border-box; overflow:auto; font:14px system-ui,sans-serif;
+  `;
+  const theme = `
+    :host { font:14px system-ui,sans-serif; color:#16352b; }
+    h2,p,pre { margin:0; } h2 { font-size:1.15rem; }
+    input,textarea,button { font:inherit; padding:.5rem; box-sizing:border-box; color:#16352b; background:#fff; border:1px solid #789c8c; border-radius:8px; }
+    button:not(:disabled) {cursor:pointer;} button:focus-visible,input:focus-visible,textarea:focus-visible {outline:2px solid #195b47;outline-offset:2px;}
+    [data-primary] {background:#195b47;color:#fff;border-color:#195b47;font-weight:600;}
+    [data-close] {margin-left:auto;} [hidden] {display:none!important;}
+    .head,.row {display:flex;gap:.55rem;align-items:center;flex-wrap:wrap;}
+  `;
+  function prepareDialog(label, parent, onClose) {
+    const dialog = document.createElement('dialog');
+    dialog.style.cssText = panelStyle;
+    dialog.setAttribute('aria-label', label);
+    dialog.addEventListener('close', () => {
+      dialog.remove();
+      if (parent?.isConnected) parent.focus();
+      if (onClose) onClose();
+    }, {once:true});
+    return dialog;
+  }
+
+  function mountLauncher(panel, query) {
+    if (!HOSTS.has(location.origin) || !panel || panel.querySelector('[data-action="create-task"]')) return;
     const open = document.createElement('button');
     open.type = 'button';
-    open.className = 'onoff-bitrix-link';
-    open.textContent = 'Desbloqueo de módulos';
-    container.append(open);
-    open.addEventListener('click', () => {
-      const dialog = document.createElement('dialog');
+    open.dataset.action = 'create-task';
+    open.innerHTML = '<span>Crear tarea</span><span class="onoff-chevron">›</span>';
+    open.setAttribute('aria-haspopup','dialog');
+    const templates = panel.querySelector('[data-action="templates"]');
+    if (templates) templates.after(open);
+    else panel.insertBefore(open, panel.querySelector('[data-subview]') || null);
+    open.addEventListener('click', event => {
+      event.preventDefault(); event.stopPropagation();
+      if (document.querySelector('dialog.onoff-create-task-open')) return;
+      showTaskTypes(open, query);
+    });
+  }
+
+  function showTaskTypes(open, query) {
+    const dialog = prepareDialog('Crear tarea', open);
+    dialog.classList.add('onoff-create-task-open');
+    const surface = document.createElement('div');
+    dialog.append(surface);
+    const root = surface.attachShadow({mode:'open'});
+    root.innerHTML = `
+      <style>${theme}
+        main {display:grid;gap:.85rem;width:min(29rem,76vw);}
+        form,label,ul {display:grid;gap:.5rem;} ul {list-style:none;margin:0;padding:0;}
+        .card {display:grid;gap:.25rem;width:100%;text-align:left;padding:.8rem;}
+        small,p {line-height:1.5;}
+      </style>
+      <main>
+        <div class="head"><h2>Crear tarea</h2><button type="button" data-close>Cerrar</button></div>
+        <p>Elige el tipo de tarea que quieres preparar.</p>
+        <button type="button" class="card" data-kind><strong>Desbloqueo de módulos</strong><small>Busca la negociación y prepara el borrador con un comprobante.</small></button>
+        <form hidden>
+          <label>Número de TC <input name="tc" maxlength="32" placeholder="Ej. TC5900 o TC6143-C" autocomplete="off" required></label>
+          <div class="row"><button type="submit" data-primary>Buscar negociación</button></div>
+        </form>
+        <p role="status" aria-live="polite"></p>
+        <ul></ul>
+      </main>`;
+    const kind = root.querySelector('[data-kind]');
+    const form = root.querySelector('form');
+    const field = form.querySelector('input');
+    const submit = form.querySelector('button');
+    const status = root.querySelector('[role="status"]');
+    const list = root.querySelector('ul');
+    let revision = 0;
+    kind.onclick = () => { form.hidden=false; field.focus(); };
+    form.addEventListener('input', () => { revision++; list.replaceChildren(); status.textContent=''; submit.disabled=false; });
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      if (submit.disabled) return;
+      const tc = normalizeTc(field.value);
+      const version = ++revision;
+      list.replaceChildren();
+      if (!TC_FORMAT.test(tc)) { status.textContent='Escribe una TC válida, incluido el sufijo si aplica.'; return; }
+      submit.disabled = true;
+      status.textContent = 'Consultando Bitrix…';
+      try {
+        const result = await query('tc', tc);
+        if (version !== revision || !dialog.open) return;
+        const matches = [];
+        const seen = new Set();
+        for (const deal of Array.isArray(result.deals) ? result.deals : []) {
+          try {
+            const record = fromDeal(deal);
+            if (record.tc !== tc || seen.has(record.url)) continue;
+            seen.add(record.url); matches.push({deal, record});
+          } catch { /* Ignore records that cannot be verified. */ }
+        }
+        status.textContent = matches.length ? 'Selecciona la negociación correcta.' : 'No encontré una coincidencia exacta. Confirma la TC y su sufijo.';
+        for (const {deal,record} of matches) {
+          const item = document.createElement('li'), pick = document.createElement('button');
+          pick.type='button'; pick.className='card';
+          pick.textContent='TC' + record.tc + ' · ' + (clean(deal.title,160) || record.name || 'Negociación');
+          pick.onclick=() => { if (!dialog.open) return; dialog.close(); showDraft(open,deal); };
+          item.append(pick); list.append(item);
+        }
+      } catch (error) {
+        if (version === revision && dialog.open) status.textContent=error.message || 'No fue posible consultar Bitrix.';
+      } finally { if (version === revision && dialog.open) submit.disabled=false; }
+    });
+    root.querySelector('[data-close]').onclick=() => dialog.close();
+    dialog.addEventListener('close', () => {revision++;}, {once:true});
+    document.body.append(dialog); dialog.showModal();
+  }
+
+  function showDraft(open, deal) {
+    const record = fromDeal(deal);
+    const dialog = prepareDialog('Desbloqueo de módulos',open);
+    dialog.classList.add('onoff-create-task-open');
       const surface = document.createElement('div');
       dialog.append(surface);
       const root = surface.attachShadow({mode:'closed'});
       root.innerHTML = `
         <style>
-          :host { font: 14px system-ui,sans-serif; color:#16352b; }
+          ${theme}
           form { display:grid; gap:.75rem; width:min(29rem, 78vw); }
           h2,p,pre { margin:0; }
           label { display:grid;gap:.25rem; }
@@ -89,7 +200,7 @@
           <label class="confirm"><input name="confirm" type="checkbox" required> Confirmo los datos de la negociación seleccionada.</label>
           <p role="status" aria-live="polite" data-status>Vista de prueba: no se envía el comprobante ni se crea una tarea en Bitrix.</p>
           <pre hidden></pre>
-          <div class="row"><button type="submit">Validar borrador</button><button type="button" data-close>Cerrar</button></div>
+          <div class="row"><button type="submit" data-primary>Validar borrador</button><button type="button" data-close>Cerrar</button></div>
         </form>`;
       const form = root.querySelector('form'), output = root.querySelector('pre'), status = root.querySelector('[data-status]');
       const title = root.querySelector('h2');
@@ -119,12 +230,11 @@
         }
       });
       root.querySelector('[data-close]').addEventListener('click', () => dialog.close());
-      dialog.addEventListener('close', () => { revision++; dialog.remove(); open.focus(); }, {once:true});
+      dialog.addEventListener('close', () => { revision++; }, {once:true});
       document.body.append(dialog);
       dialog.showModal();
-    });
   }
 
   if (typeof module !== 'undefined' && module.exports) module.exports = { fromDeal, draft, validateProof };
-  else globalThis.onoffUnlockPreview = { mount };
+  else globalThis.onoffUnlockPreview = { mountLauncher };
 })();

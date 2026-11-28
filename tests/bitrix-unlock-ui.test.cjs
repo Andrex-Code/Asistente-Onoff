@@ -5,8 +5,8 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { parseHTML } = require('linkedom');
 
-test('from MAIN search result to validated draft without any write', async () => {
-  const {document, window, Event} = parseHTML('<html><body><div class="ikono-translator-panel"></div></body></html>');
+test('from the separate Create task menu to a validated draft without writes', async () => {
+  const {document, window, Event} = parseHTML('<html><body><div class="ikono-translator-panel"><button data-action="templates">Plantillas</button></div></body></html>');
   const roots = new WeakMap();
   const attach = window.Element.prototype.attachShadow;
   window.Element.prototype.attachShadow = function (options) { const root=attach.call(this,options); roots.set(this,root); return root; };
@@ -25,19 +25,29 @@ test('from MAIN search result to validated draft without any write', async () =>
     storage:{local:{get:async()=>({})}},
     runtime:{sendMessage: async msg=>{
       messages.push(msg);
-      return msg.action==='tc'?{ok:true,deals:[deal]}:{ok:true,open:[],closed:[]};
+      return msg.action==='tc'?{ok:true,deals:[{...deal,tc:"12345"},deal,deal]}:{ok:true,open:[],closed:[]};
     }}
   };
   const context=vm.createContext({document,window,Event,MutationObserver:window.MutationObserver,CustomEvent:window.CustomEvent,URL,chrome,location:{origin:'https://onoff.a.ikono.im'},setTimeout,clearTimeout,console});
   for(const file of ['bitrix-unlock.js','bitrix-search.js']) vm.runInContext(fs.readFileSync(path.join(__dirname,'../src',file),'utf8'),context);
-  document.querySelector('[data-action="bitrix-search"]').dispatchEvent(new Event('click'));
-  const search=document.querySelector('.onoff-bitrix-search form');
+  const launcher=document.querySelector('[data-action="create-task"]');
+  assert.equal(launcher.previousElementSibling.dataset.action,'templates');
+  assert.equal(document.querySelector('.onoff-bitrix-search'),null);
+  launcher.dispatchEvent(new Event('click'));
+  const menu=document.querySelector('dialog');
+  assert.equal(menu.getAttribute('aria-label'),'Crear tarea');
+  const menuUI=roots.get(menu.firstElementChild);
+  const search=menuUI.querySelector('form');
+  assert.equal(search.hidden,true);
+  menuUI.querySelector('[data-kind]').onclick();
+  assert.equal(search.hidden,false);
   search.querySelector('input').value='TC12345-C';
-  search.onsubmit(new Event('submit'));
+  search.dispatchEvent(new Event('submit'));
   await new Promise(setImmediate);
-  const unlock=[...document.querySelectorAll('article button')].find(e=>e.textContent==='Desbloqueo de módulos');
-  assert.ok(unlock);
-  unlock.dispatchEvent(new Event('click'));
+  const choices=menuUI.querySelectorAll('li button');
+  assert.equal(choices.length,1);
+  assert.match(choices[0].textContent,/TC12345-C/);
+  choices[0].onclick();
   const dialog=document.querySelector('dialog'), form=roots.get(dialog.firstElementChild).querySelector('form');
   const fields = Object.fromEntries([...form.querySelectorAll("[name]")].map(el => [el.getAttribute("name"), el]));
   assert.equal(fields.client.value,'Titular ficticio');
