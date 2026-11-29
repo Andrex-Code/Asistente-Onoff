@@ -13,6 +13,17 @@
 
   const clean = (value, max) => String(value ?? '').trim().replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, max);
 
+  function ikonoContact() {
+    if (location.origin === PORTAL || !HOSTS.has(location.origin)) return null;
+    const header = document.querySelectorAll('.mx_RoomHeader');
+    const room = location.hash || '';
+    if (header.length !== 1 || !room) return null;
+    const label = (header[0].innerText ?? header[0].textContent).trim();
+    if (!label) return null;
+    const phones = new Set([...label.matchAll(/\(\+?((?:57)?3\d{9})\)/g)].map(match => match[1]));
+    return {room, phone:phones.size === 1 ? [...phones][0] : null};
+  }
+
   function fromDeal(deal) {
     const tc = clean(deal?.originalTc || deal?.tc, 32).toUpperCase().replace(/^TC[\s:-]*/, '').replace(/\s+/g, '');
     const url = new URL(deal?.url || '', PORTAL);
@@ -96,14 +107,14 @@
     return chrome.runtime.sendMessage({type:'ONOFF_BITRIX_UNLOCK_WRITE',request});
   }
 
-  async function writeUnlock({record,deal,proof,check=false,qa=false,internal=false}) {
+  async function writeUnlock({record,deal,proof,contactPhone,check=false,qa=false,internal=false}) {
     const companyId=String(deal?.company?.id??'');
     if(!qa&&!/^[1-9][0-9]{0,14}$/.test(companyId)) return {ok:false,saved:false,error:'Falta confirmar la compañía en Bitrix.'};
     const bytes=new Uint8Array(await proof.arrayBuffer());
     let binary='';
     for(let offset=0;offset<bytes.length;offset+=8192) binary+=String.fromCharCode(...bytes.subarray(offset,offset+8192));
     const customer=qa?{}:{tc:record.tc,dealId:new URL(record.url).pathname.split('/')[4],companyId,name:record.name,document:record.document};
-    return sendUnlock({mode:qa?'qa':internal?'qa-deal':'live',...customer,proof:{mime:proof.type,base64:btoa(binary)},confirmed:!check,check});
+    return sendUnlock({mode:qa?'qa':internal?'qa-deal':'live',...customer,...(!qa&&!internal?{contactPhone}:{}),proof:{mime:proof.type,base64:btoa(binary)},confirmed:!check,check});
   }
 
   function mountLauncher(panel, query, createTask=writeUnlock) {
@@ -119,11 +130,11 @@
     open.addEventListener('click', event => {
       event.preventDefault(); event.stopPropagation();
       if (document.querySelector('dialog.onoff-create-task-open')) return;
-      showTaskTypes(open, query, '', createTask);
+      showTaskTypes(open, query, '', createTask, false, ikonoContact());
     });
   }
 
-  function showTaskTypes(open, query, previousTc = '', createTask, internalMode = false) {
+  function showTaskTypes(open, query, previousTc = '', createTask, internalMode = false, contact = null) {
     const dialog = prepareDialog('Crear tarea', open);
     dialog.classList.add('onoff-create-task-open');
     const surface = document.createElement('div');
@@ -184,7 +195,7 @@
     root.querySelector('[data-demo]').onclick = () => {
       if (!dialog.open) return;
       dialog.close();
-      showDraft(open, null, () => showTaskTypes(open, query, '', createTask), createTask, true);
+      showDraft(open, null, () => showTaskTypes(open, query, '', createTask, false, contact), createTask, true);
     };
     form.addEventListener('input', () => { revision++; list.replaceChildren(); resetConfirmation(); status.textContent=''; submit.disabled=false; });
     form.addEventListener('submit', async event => {
@@ -220,7 +231,7 @@
           confirmYes.onclick = () => {
             if (version !== revision || !dialog.open) return;
             dialog.close();
-            showDraft(open, deal, () => showTaskTypes(open, query, tc, createTask, internal), createTask, false, internal);
+            showDraft(open, deal, () => showTaskTypes(open, query, tc, createTask, internal, contact), createTask, false, internal, contact);
           };
           confirmYes.focus();
         };
@@ -244,7 +255,7 @@
     if (previousTc) { field.value = 'TC'+previousTc; pickMode(internalMode); }
   }
 
-  function showDraft(open, deal, back, createTask, qa=false, internal=false) {
+  function showDraft(open, deal, back, createTask, qa=false, internal=false, contact=null) {
     const record = qa?null:fromDeal(deal);
     const testing = qa||internal;
     const dialog = prepareDialog(qa?'Prueba sin TC':'Desbloqueo de módulos',open);
@@ -270,6 +281,7 @@
           <p data-case></p>
           <p data-client></p>
           <p data-document></p>
+          <p data-gestion hidden></p>
           <label>Subir comprobante de pago <input name="proof" type="file" accept="application/pdf,image/jpeg,image/png,image/webp"></label>
           <label>O pega la imagen del comprobante
             <textarea name="pasteProof" rows="2" placeholder="Haz clic aquí y presiona Ctrl+V"></textarea>
@@ -300,6 +312,11 @@
       root.querySelector('[data-case]').textContent = qa?'SAC TiendasOn → Finalizadas Solicitud. Sin cliente ni Cartera. Usa solo una imagen ficticia.':'TC' + record.tc + ' · ' + clean(deal.title, 160) + (internal?' · Finalizadas Solicitud, sin Cartera ni TryAdmin. Usa una imagen ficticia.':'');
       root.querySelector('[data-client]').textContent = qa?'':'Titular: ' + (record.name || 'No disponible');
       root.querySelector('[data-document]').textContent = testing?'':'Documento: ' + (record.document || 'No disponible');
+      const gestion = root.querySelector('[data-gestion]');
+      gestion.hidden = qa;
+      gestion.textContent = internal ? 'Gestión SAC: PRUEBA INTERNA' :
+        contact?.phone ? 'Gestión SAC: iKono ' + contact.phone :
+        contact ? 'Gestión SAC: iKono (el chat no muestra un celular único)' : 'Abre el chat del contacto en iKono e inicia el flujo allí.';
       let values;
       try {
         values = testing?{title:internal?'[PRUEBA INTERNA] TC'+record.tc+' - DESBLOQUEO DE MÓDULOS':'[PRUEBA INTERNA] Desbloqueo de módulos',description:'Comprobante ficticio. No requiere gestión.'}:draft(record, record.name, record.document, '');
@@ -325,11 +342,18 @@
       const clear = root.querySelector('[data-clear-proof]');
       const send = async (checking) => {
         if (!dialog.open || !directReady || !selectedProof || submitting || (!checking && outcomeUncertain)) return;
+        if (!testing && !checking) {
+          const current = ikonoContact();
+          if (!contact || current?.room !== contact.room || current.phone !== contact.phone) {
+            status.textContent = 'No se pudo confirmar el mismo contacto. Abre su chat en iKono e inicia de nuevo.';
+            return;
+          }
+        }
         submitting = true;
         for (const el of [create,check,fields.proof,fields.pasteProof,goBack,close,clear]) el.disabled = true;
         status.textContent = checking ? 'Consultando el radicado en Bitrix…' : 'Creando la tarea en Bitrix…';
         try {
-          const result = await createTask({record,deal,draft:values,proof:selectedProof,check:checking,qa,internal});
+          const result = await createTask({record,deal,draft:values,proof:selectedProof,check:checking,qa,internal,...(!testing?{contactPhone:contact?.phone}:{})});
           const id=confirmedTaskId(result,testing?'Finalizadas Solicitud':'Escalado Cartera');
           if (!id) {
             outcomeUncertain = outcomeUncertain || result?.saved !== false;

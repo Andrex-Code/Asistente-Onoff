@@ -15,7 +15,7 @@ function fixture({failAdd=false, wrongFile=false}={}){
       switch(method){
         case 'task.stages.get':return {51:{ID:51,TITLE:'Finalizadas Solicitud'},52:{ID:52,TITLE:'Escalado Cartera'}};
         case 'crm.deal.get':return {ID:99,COMPANY_ID:88,UF_CRM_TC:'12345-C'};
-        case 'crm.company.get':return {ID:88,TITLE:'Comercial Ficticio',UF_CRM_NIT:'900000001'};
+        case 'crm.company.get':return {ID:88,TITLE:'Comercial Ficticio',UF_CRM_NIT:'900000001',PHONE:[{VALUE:'3990000001'}]};
         case 'tasks.task.getFields':return {fields:Object.fromEntries(Object.values(mapping).map(v=>[v.field,{type:'string'}]))};
         case 'disk.folder.uploadFile':return {ID:27,PARENT_ID:33,SIZE:Buffer.from(p.fileContent[1],'base64').length};
         case 'tasks.task.add':task={...p.fields,id:245,stageId:2,UF_TASK_WEBDAV_FILES:['28']};if(failAdd)throw Error('timeout');return {task:{id:245}};
@@ -28,7 +28,7 @@ function fixture({failAdd=false, wrongFile=false}={}){
     }};
   return {data,methods,task:()=>task};
 }
-const live={confirmed:true,tc:'12345-C',dealId:'99',companyId:'88',name:'Comercial Ficticio',document:'900000001',proof:{mime:'application/pdf',base64:Buffer.from('%PDF-1.7').toString('base64')}};
+const live={confirmed:true,tc:'12345-C',dealId:'99',companyId:'88',name:'Comercial Ficticio',document:'900000001',contactPhone:'573990000000',proof:{mime:'application/pdf',base64:Buffer.from('%PDF-1.7').toString('base64')}};
 const sample={mime:'image/png',base64:require('../lib/bitrix-unlock-fixture')};
 test('QA uses the selected image, with no CRM or Cartera',async()=>{
   const f=fixture();
@@ -49,7 +49,18 @@ test('real write verifies both CRM links, customs, destination, and deduplicates
   assert.equal(f.task().UF_CUSTOM_TC,'12345-C');
   assert.equal(f.task().CREATED_BY,'9');
   assert.equal(f.task().RESPONSIBLE_ID,'8');
+  assert.equal(f.task().UF_AUTO_12345,'iKono 573990000000');
   assert.equal(f.methods.filter(m=>m==='tasks.task.add').length,1);
+});
+test('live ignores the CRM phone; explicit no-phone writes channel only; malformed input writes nothing',async()=>{
+  const f=fixture();
+  const args={...f.data,mode:'live'};
+  for(const contactPhone of [undefined,'','tel:573990000000','20038']){
+    await assert.rejects(runUnlock({...args,input:{...live,contactPhone}}),{status:400});
+  }
+  assert.deepEqual(f.methods,[]);
+  await runUnlock({...args,input:{...live,contactPhone:null}});
+  assert.equal(f.task().UF_AUTO_12345,'iKono');
 });
 test('ambiguous save is recovered by exact XML ID and never sent twice',async()=>{
   const f=fixture({failAdd:true});

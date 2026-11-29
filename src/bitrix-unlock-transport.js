@@ -13,6 +13,7 @@ chrome.runtime.onMessage.addListener((m,sender,reply)=>{
     }
     const req=m.request;
     if(!['qa','qa-deal','live'].includes(req?.mode))return {ok:false,saved:false,error:'Tipo de tarea no permitido.'};
+    if(req.mode==='live'&&origin==='https://onoff.bitrix24.es')return {ok:false,saved:false,error:'Abre el chat del contacto en iKono e inicia la tarea allí.'};
     const resp=await fetch(unlockBackend,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
       body:JSON.stringify({...req,action:'unlock-task'}),credentials:'omit',redirect:'error',signal:AbortSignal.timeout(55000)});
     const data=await resp.json().catch(()=>null);

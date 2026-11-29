@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const { parseHTML } = require('linkedom');
 
 for (const multiple of [false, true, 'demo', 'direct', 'qa-deal', 'esencial']) test('Create task without writes, ' + (multiple === 'demo' ? 'local fixture without TC, CRM or routing' : multiple === true ? 'explicit selection for two exact deals' : multiple === 'direct' ? 'explicit create and persistent link' : 'automatic fill from one exact deal'), async () => {
-  const {document, window, Event} = parseHTML('<html><body><div class="ikono-translator-panel"><button data-action="templates">Plantillas</button></div></body></html>');
+  const {document, window, Event} = parseHTML('<html><body><div class="mx_RoomHeader">Contacto de prueba (573990000000)</div><div class="ikono-translator-panel"><button data-action="templates">Plantillas</button></div></body></html>');
   const roots = new WeakMap();
   const attach = window.Element.prototype.attachShadow;
   window.Element.prototype.attachShadow = function (options) { const root=attach.call(this,options); roots.set(this,root); return root; };
@@ -29,7 +29,8 @@ for (const multiple of [false, true, 'demo', 'direct', 'qa-deal', 'esencial']) t
     }}
   };
   const copies=[];
-  const context=vm.createContext({document,window,Event,MutationObserver:window.MutationObserver,CustomEvent:window.CustomEvent,URL,chrome,btoa,navigator:{clipboard:{writeText:async value=>copies.push(value)}},location:{origin:'https://onoff.a.ikono.im'},setTimeout,clearTimeout,console,createImageBitmap:async()=>({width:300,height:600,close(){}})});
+  const location={origin:'https://onoff.a.ikono.im',hash:'#/room/fixture'};
+  const context=vm.createContext({document,window,Event,MutationObserver:window.MutationObserver,CustomEvent:window.CustomEvent,URL,chrome,btoa,navigator:{clipboard:{writeText:async value=>copies.push(value)}},location,setTimeout,clearTimeout,console,createImageBitmap:async()=>({width:300,height:600,close(){}})});
   vm.runInContext(fs.readFileSync(path.join(__dirname,'../src/bitrix-unlock.js'),'utf8'),context);
   const writes=[];
   if (multiple === 'direct') {
@@ -122,6 +123,7 @@ for (const multiple of [false, true, 'demo', 'direct', 'qa-deal', 'esencial']) t
     assert.equal(writes[0].tc,'12345-C');
     assert.equal(writes[0].dealId,'42');
     assert.equal(writes[0].companyId,'66');
+    assert.equal(writes[0].contactPhone,undefined);
     assert.match(roots.get(document.body.lastElementChild).querySelector('a').href,/99903/);
     return;
   }
@@ -143,6 +145,11 @@ for (const multiple of [false, true, 'demo', 'direct', 'qa-deal', 'esencial']) t
   if (multiple === 'direct') {
     assert.equal(form.querySelector('[data-direct]').hidden,false);
     assert.equal(writes.length,0);
+    assert.equal(form.querySelector('[data-gestion]').textContent,'Gestión SAC: iKono 573990000000');
+    location.hash='#/room/other';
+    await form.querySelector('[data-confirm-create]').onclick();
+    assert.equal(writes.length,0);
+    location.hash='#/room/fixture';
     const create=form.querySelector('[data-confirm-create]');
     await Promise.all([create.onclick(),create.onclick()]);
     assert.equal(writes.length,1);
