@@ -184,3 +184,38 @@ test('QA with a TC verifies the sole configured CRM fixture and saves only to Fi
   assert.notEqual(second.taskId,saved.taskId);
   assert.equal(f.methods.filter(x=>x==='tasks.task.add').length,2);
 });
+test('production writes verify authenticated creator and SAC folder before touching the journal',async()=>{
+  const credential='Bearer onoff1.'+ref+'.'+'A'.repeat(43);
+  const base={BITRIX_UNLOCK_LIVE_ENABLED:'true',BITRIX_UNLOCK_LIVE_USE_TIPIFICADOR:'true',BITRIX_WEBHOOK_URL:'https://onoff.bitrix24.es/rest/9/mock/',
+    BITRIX_UNLOCK_RESPONSIBLE_ID:'8',BITRIX_UNLOCK_TASK_FIELDS:JSON.stringify(mapping),
+    BITRIX_UNLOCK_LIVE_REFS:ref,BITRIX_UNLOCK_LIVE_ACTORS:JSON.stringify({[ref]:'9'})};
+  const req={method:'POST',headers:{authorization:credential},body:{...live,mode:'live'}};
+  const res={setHeader(){},status(n){this.n=n;return this;},json(b){return b;}};
+  for(const scenario of ['wrong-owner','wrong-profile','correct']){
+    const seen=[];
+    const f=fixture();
+    const env={...base,BITRIX_UNLOCK_LIVE_ACTORS:JSON.stringify({[ref]:scenario==='wrong-owner'?'7':'9'})};
+    const handler=createHandler({env,activation:()=>({authorized:async()=>true}),journal:()=>f.data.journal,request:async(url,opts)=>{
+      const method=new URL(url).pathname.split('/').at(-1).replace(/\.json$/,'');
+      seen.push(method);
+      const result=method==='profile'?{ID:scenario==='wrong-profile'?7:9}:method==='disk.storage.getList'?[
+        {ENTITY_TYPE:'group',ENTITY_ID:'53',ROOT_OBJECT_ID:'33'}
+      ]:await f.data.bitrix(method,JSON.parse(opts.body));
+      return {ok:true,json:async()=>({result})};
+    }});
+    env.BITRIX_TC_FIELD='UF_CRM_TC';env.BITRIX_IDENTIFICATION_FIELD='UF_CRM_NIT';
+    const result=await handler(req,res);
+    assert.equal(res.n,scenario==='correct'?200:503);
+    if(scenario==='correct'){
+      assert.equal(result.stage,'Escalado Cartera');
+      assert.equal(f.task().TITLE,'TC12345-C - DESBLOQUEO DE MÓDULOS');
+      assert.equal(f.task().STAGE_ID,'52');
+    }else assert.ok(!seen.includes('tasks.task.add'));
+  }
+});
+test('production never escalates a marked internal deal',async()=>{
+  const f=fixture();
+  const bitrix=async(method,p)=>method==='crm.deal.get'?{ID:99,COMPANY_ID:88,UF_CRM_TC:'12345-C',TITLE:'Negociación (PRUEBA)'}:f.data.bitrix(method,p);
+  await assert.rejects(runUnlock({...f.data,mode:'live',input:live,bitrix}),{status:403});
+  assert.ok(!f.methods.includes('tasks.task.add'));
+});
