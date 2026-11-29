@@ -19,7 +19,7 @@ test('suggest the TC from the contact title without taking phone numbers or trun
   ])assert.deepEqual(contactTcs(label),expected,label);
 });
 
-for (const multiple of [false, true, 'demo', 'direct', 'qa-deal', 'esencial']) test('Create task without writes, ' + (multiple === 'demo' ? 'local fixture without TC, CRM or routing' : multiple === true ? 'explicit selection for two exact deals' : multiple === 'direct' ? 'explicit create and persistent link' : 'automatic fill from one exact deal'), async () => {
+for (const multiple of [false, true, 'direct', 'esencial']) test('Create task without writes, ' + (multiple === true ? 'explicit selection for two exact deals' : multiple === 'direct' ? 'explicit create and persistent link' : 'automatic fill from one exact deal'), async () => {
   const {document, window, Event} = parseHTML('<html><body><div class="mx_RoomHeader"><h1 class="mx_RoomHeader_name">'+(multiple==='esencial'?'TC20038-1-1 ':'TC12345-C ')+'Contacto de prueba (573990000000)</h1></div><div class="ikono-translator-panel"><button data-action="templates">Plantillas</button></div></body></html>');
   const roots = new WeakMap();
   const attach = window.Element.prototype.attachShadow;
@@ -61,51 +61,17 @@ for (const multiple of [false, true, 'demo', 'direct', 'qa-deal', 'esencial']) t
   const menu=document.querySelector('dialog');
   assert.equal(menu.getAttribute('aria-label'),'Crear tarea');
   const menuUI=roots.get(menu.firstElementChild);
-  if (multiple === 'demo') {
-    const original=chrome.runtime.sendMessage;
-    chrome.runtime.sendMessage=async req=> req.type==='ONOFF_BITRIX_UNLOCK_WRITE' && req.request.mode==='qa' ? (messages.push(req),{ok:true,taskId:'99902',attachmentVerified:true,crmVerified:true,stage:'Finalizadas Solicitud'}) : original(req);
-    menuUI.querySelector('[data-demo]').onclick();
-    const demo=document.querySelector('dialog'), root=roots.get(demo.firstElementChild);
-    assert.match(root.querySelector('h2').textContent,/Prueba sin TC/);
-    assert.equal(messages.length,0);
-    const create=root.querySelector('[data-confirm-create]');
-    assert.equal(create.disabled,true);
-    await create.onclick();
-    assert.equal(messages.length,0);
-    root.querySelector('[data-proof-preview]').getContext=()=>({drawImage(){}});
-    const proof=new File([Buffer.from(require('../lib/bitrix-unlock-fixture'),'base64')],'fixture.png',{type:'image/png'});
-    const file=root.querySelector('[name=proof]');
-    Object.defineProperty(file,'files',{value:[proof]});
-    file.dispatchEvent(new Event('change'));
-    await new Promise(setImmediate);
-    assert.equal(create.disabled,false);
-    assert.equal(root.querySelector('[data-proof-preview]').hidden,false);
-    await root.querySelector('[data-clear-proof]').onclick();
-    assert.equal(create.disabled,true);
-    const paste=new Event('paste',{cancelable:true});
-    Object.defineProperty(paste,'clipboardData',{value:{files:[proof]}});
-    root.querySelector('[name=pasteProof]').dispatchEvent(paste);
-    await new Promise(setImmediate);
-    assert.equal(create.disabled,false);
-    await Promise.all([create.onclick(),create.onclick()]);
-    assert.equal(messages.length,1);
-    assert.equal(messages[0].request.confirmed,true);
-    assert.equal(messages[0].request.proof.base64,require('../lib/bitrix-unlock-fixture'));
-    assert.equal(messages[0].request.tc,undefined);
-    const result=roots.get(document.body.lastElementChild);
-    assert.equal(result.querySelector('a').href,'https://onoff.bitrix24.es/workgroups/group/53/tasks/task/view/99902/');
-    return;
-  }
+  assert.equal(menuUI.querySelector('[data-demo], [data-test-deal]'),null);
   const search=menuUI.querySelector('form');
   assert.equal(search.hidden,true);
-  menuUI.querySelector(multiple==='qa-deal'?'[data-test-deal]':'[data-kind]').onclick();
+  menuUI.querySelector('[data-kind]').onclick();
   assert.equal(search.hidden,false);
   assert.equal(search.querySelector('input').value,multiple==='esencial'?'TC20038-1-1':'TC12345-C');
-  assert.equal(messages.length,multiple==='qa-deal'?1:0);
-  if(multiple==='qa-deal'){
-    assert.equal(messages[0].action,'unlockTc');
-  }else{
-    search.querySelector('input').value=multiple==='esencial'?'20038':'TC12345-C';
+  assert.equal(messages.length,1);
+  assert.equal(messages[0].action,'unlockTc');
+  if(multiple==='esencial'){
+    search.querySelector('input').value='20038';
+    search.dispatchEvent(new Event('input'));
     search.dispatchEvent(new Event('submit'));
   }
   await new Promise(setImmediate);
@@ -120,39 +86,6 @@ for (const multiple of [false, true, 'demo', 'direct', 'qa-deal', 'esencial']) t
   assert.equal(writes.length,0);
   menuUI.querySelector('[data-confirm-yes]').onclick();
   const dialog=document.querySelector('dialog'), form=roots.get(dialog.firstElementChild).querySelector('form');
-  if(multiple==='qa-deal'){
-    assert.equal(dialog.getAttribute('aria-label'),'Prueba con TC');
-    const root=roots.get(dialog.firstElementChild);
-    const create=root.querySelector('[data-confirm-create]');
-    assert.equal(create.disabled,true);
-    const original=chrome.runtime.sendMessage;
-    chrome.runtime.sendMessage=async req=>{
-      if(req.type!=='ONOFF_BITRIX_UNLOCK_WRITE')return original(req);
-      writes.push(req.request);
-      if(writes.length===1)return {ok:false,error:'Respuesta sin confirmar'};
-      return {ok:true,taskId:'99903',attachmentVerified:true,crmVerified:true,stage:'Finalizadas Solicitud'};
-    };
-    root.querySelector('[data-proof-preview]').getContext=()=>({drawImage(){}});
-    const png=new File([Buffer.from(require('../lib/bitrix-unlock-fixture'),'base64')],'fixture.png',{type:'image/png'});
-    Object.defineProperty(root.querySelector('[name=proof]'),'files',{value:[png]});
-    root.querySelector('[name=proof]').dispatchEvent(new Event('change'));
-    await new Promise(setImmediate);
-    assert.equal(create.disabled,false);
-    await Promise.all([create.onclick(),create.onclick()]);
-    assert.equal(writes.length,1);
-    assert.equal(writes[0].mode,'qa-deal');
-    assert.equal(writes[0].tc,'12345-C');
-    assert.equal(writes[0].dealId,'42');
-    assert.equal(writes[0].companyId,'66');
-    assert.equal(writes[0].contactPhone,undefined);
-    await root.querySelector('[data-check-create]').onclick();
-    assert.equal(writes.length,2);
-    assert.match(writes[0].attemptId,/^[a-f0-9-]{36}$/);
-    assert.equal(writes[1].attemptId,writes[0].attemptId);
-    assert.equal(writes[1].check,true);
-    assert.match(roots.get(document.body.lastElementChild).querySelector('a').href,/99903/);
-    return;
-  }
   const fields = Object.fromEntries([...form.querySelectorAll("[name]")].map(el => [el.getAttribute("name"), el]));
   assert.equal(dialog.getAttribute('aria-label'),'Desbloqueo de módulos');
   assert.deepEqual(Object.keys(fields),['proof','pasteProof']);
@@ -161,15 +94,24 @@ for (const multiple of [false, true, 'demo', 'direct', 'qa-deal', 'esencial']) t
   Object.defineProperty(fields.proof,'files',{configurable:true,value:[]});
   form.dispatchEvent(new Event('submit'));
   await new Promise(setImmediate);
-  assert.equal(form.querySelector('[data-direct]').hidden,true);
-  Object.defineProperty(fields.proof,'files',{configurable:true,value:[new File(['%PDF-1.7'],'fixture.pdf',{type:'application/pdf'})]});
-  fields.proof.dispatchEvent(new Event('change'));
+  assert.equal(form.querySelector('[data-confirm-create]').disabled,true);
+  if(multiple==='direct'){
+    form.querySelector('canvas').getContext=()=>({drawImage(){}});
+    const png=new File([Buffer.from(require('../lib/bitrix-unlock-fixture'),'base64')],'fixture.png',{type:'image/png'});
+    const paste=new Event('paste',{cancelable:true});
+    Object.defineProperty(paste,'clipboardData',{value:{files:[png]}});
+    fields.pasteProof.dispatchEvent(paste);
+  }else{
+    Object.defineProperty(fields.proof,'files',{configurable:true,value:[new File(['%PDF-1.7'],'fixture.pdf',{type:'application/pdf'})]});
+    fields.proof.dispatchEvent(new Event('change'));
+  }
   await new Promise(setImmediate);
   form.dispatchEvent(new Event('submit'));
   await new Promise(setImmediate);
   assert.match(form.querySelector('pre').textContent,multiple==='esencial'?/TC20038-1-1 - DESBLOQUEO DE MÓDULOS/:/TC12345-C - DESBLOQUEO DE MÓDULOS/);
   if (multiple === 'direct') {
-    assert.equal(form.querySelector('[data-direct]').hidden,false);
+    assert.equal(form.querySelector('[data-confirm-create]').disabled,false);
+    assert.equal(form.querySelector('canvas').hidden,false);
     assert.equal(writes.length,0);
     assert.equal(form.querySelector('[data-gestion]').textContent,'Gestión SAC: iKono 573990000000');
     location.hash='#/room/other';
@@ -180,7 +122,7 @@ for (const multiple of [false, true, 'demo', 'direct', 'qa-deal', 'esencial']) t
     await Promise.all([create.onclick(),create.onclick()]);
     assert.equal(writes.length,1);
     assert.equal(writes[0].record.tc,'12345-C');
-    const resultPanel=document.body.lastElementChild;
+    const resultPanel=document.querySelector('.onoff-task-result-stack').lastElementChild;
     const resultRoot=roots.get(resultPanel);
     assert.match(resultRoot.querySelector('h2').textContent,/Tarea creada/);
     assert.equal(resultRoot.querySelector('a').href,'https://onoff.bitrix24.es/workgroups/group/53/tasks/task/view/99901/');
@@ -193,7 +135,7 @@ for (const multiple of [false, true, 'demo', 'direct', 'qa-deal', 'esencial']) t
     return;
   }
   assert.match(form.querySelector('[data-status]').textContent,/confirma la creación/);
-  assert.equal(form.querySelector('[data-direct]').hidden,false);
+  assert.equal(form.querySelector('[data-confirm-create]').disabled,false);
   form.querySelector('[data-proof-preview]').getContext=()=>({drawImage(){}});
   const image=new File([new Uint8Array([137,80,78,71,13,10,26,10])],'demo.png',{type:'image/png'});
   const event=new Event('paste',{cancelable:true});
@@ -206,7 +148,7 @@ for (const multiple of [false, true, 'demo', 'direct', 'qa-deal', 'esencial']) t
   form.querySelector('[data-clear-proof]').onclick();
   assert.equal(form.querySelector('[data-proof-preview]').hidden,true);
   form.dispatchEvent(new Event('submit'));
-  assert.equal(form.querySelector('[data-direct]').hidden,true);
+  assert.equal(form.querySelector('[data-confirm-create]').disabled,true);
   assert.ok(messages.every(x=>x.type==='ONOFF_LOOKUP_AFACTURAR'||['unlockTc','tasks'].includes(x.action)));
   form.querySelector('[data-close]').dispatchEvent(new Event('click'));
   assert.equal(document.querySelector('dialog'),null);

@@ -53,6 +53,11 @@ window.addEventListener('resize', () => {
   applyLauncherPosition();
   keepBubbleInsideViewport();
 });
+window.addEventListener('onoff:appearance-resized', () => {
+  removeToolbar();
+  applyLauncherPosition();
+  keepBubbleInsideViewport();
+});
 document.addEventListener('mousedown', (event) => {
   if (event.target.closest?.('.ikono-translator-toolbar, .ikono-translator-bubble, .ikono-translator-launcher, .ikono-translator-panel')) return;
   removeToolbar();

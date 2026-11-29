@@ -6,3 +6,26 @@
 
 /* Smaller toolbar popup and settings spacing. */
 .onoff-page.onoff-popup{width:320px;max-height:480px;padding:14px}.onoff-popup .onoff-page-brand{margin-bottom:10px;gap:8px}.onoff-popup .onoff-brand-mark{width:32px;height:32px;flex-basis:32px;border-radius:9px}.onoff-popup h1{font-size:16px}.onoff-popup .onoff-welcome{display:none}.onoff-popup .onoff-page-card{padding:12px;margin-top:10px;border-radius:13px}.onoff-popup .onoff-section-title{gap:8px;margin-bottom:8px}.onoff-popup .onoff-page-card p{font-size:12px}.onoff-popup .onoff-upload{padding:10px 8px;margin:10px 0}.onoff-popup .onoff-primary{min-height:36px;padding:8px 10px}.onoff-popup .toggle-row{padding:9px 0}.onoff-popup .onoff-page-footer{margin-top:12px;font-size:9px}.onoff-options main{max-width:840px;margin:28px auto;padding:0 18px 24px}.onoff-options h1{font-size:25px}.onoff-options .onoff-settings-grid{gap:14px}.onoff-options .onoff-page-card{padding:18px;border-radius:16px}.onoff-options .onoff-page-intro{margin-bottom:18px!important}
+
+/* The extension's own pages share the same controls as the floating workspace. */
+.onoff-page .onoff-page-brand { color:var(--on-text); }
+.onoff-page .onoff-brand-mark { border:1px solid var(--on-line); }
+.onoff-page .onoff-page-card { box-shadow:0 6px 18px #101c1610; }
+.onoff-page .onoff-upload { border-color:var(--on-control);color:var(--on-text); }
+.onoff-page .onoff-upload:hover { background:var(--on-tint); }
+.onoff-page input:not([type=checkbox]):not([type=file]),
+.onoff-page select,
+.onoff-page .onoff-secondary,
+.onoff-page input::file-selector-button { border-color:var(--on-control); }
+.onoff-page .onoff-settings-link:hover,
+.onoff-page .onoff-copy-result:hover { background:var(--on-tint);color:var(--on-ink); }
+.onoff-page .onoff-popup-preferences summary:focus-visible {
+  outline:2px solid var(--on-focus);outline-offset:3px;border-radius:6px;
+}
+.onoff-page .status.error {
+  background:var(--on-error-bg);border-left:3px solid var(--on-danger);
+  border-radius:8px;padding:8px 10px;
+}
+.onoff-page .warning { background:var(--on-warning-bg);color:var(--on-warning); }
+.onoff-page input[type=checkbox] { background:var(--on-control); }
+.onoff-page input[type=checkbox]:checked { background:var(--on-accent); }

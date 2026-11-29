@@ -5,12 +5,12 @@
 
   const BUTTONS = {
     translate: {
-      label: 'Traducir selección',
+      label: 'Traducir al español',
       description: 'TryController · Portugués → español',
       icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.4 2.5 3.6 5.5 3.6 9S14.4 18.5 12 21M12 3C9.6 5.5 8.4 8.5 8.4 12S9.6 18.5 12 21"/><path d="m16.5 7.5 2-2 2 2M7.5 16.5l-2 2-2-2"/></svg>'
     },
     falar: {
-      label: 'Falar selección',
+      label: 'Traducir al portugués',
       description: 'TryController · Español → portugués',
       icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5.5h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-8l-5 4v-4H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2Z"/><path d="M8 9h8M8 12.5h5"/></svg>'
     },
@@ -29,6 +29,24 @@
       description: 'Tiendas ON · Clientes y radicados',
       chevron: true,
       icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/><path d="M8 8h5M8 11h3"/></svg>'
+    },
+    'create-task': {
+      label: 'Crear tarea',
+      description: 'Radica un desbloqueo de módulos en Bitrix',
+      chevron: true,
+      icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6M14 3l6 6h-6zM8 15h8m-4-4v8"/></svg>'
+    },
+    'sgc-search': {
+      label: 'Buscar en SGC',
+      description: 'Consulta clientes y créditos',
+      chevron: true,
+      icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 9h18M7 15h4"/></svg>'
+    },
+    scripts: {
+      label: 'Guiones',
+      description: 'Consulta respuestas rápidas',
+      chevron: true,
+      icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v13H9l-5 4zM8 9h8m-8 4h6"/></svg>'
     },
     templates: {
       label: 'Plantillas',
@@ -53,6 +71,9 @@
   const TOOL_WINDOWS = {
     'bitrix-search': '.onoff-bitrix-search',
     templates: '.onoff-templates-window',
+    'create-task': '.onoff-task-surface[open]',
+    'sgc-search': '.onoff-sgc-search',
+    scripts: '.onoff-scripts-window',
     'assistant-chat': '.onoff-assistant-window',
     followups: '.onoff-followups-window'
   };
@@ -154,8 +175,11 @@
       find('button[data-action="audio"]'),
       divider,
       find('.onoff-menu-caption[data-group=workspace]'),
+      find('button[data-action="create-task"]'),
       find('button[data-action="bitrix-search"]'),
+      find('button[data-action="sgc-search"]'),
       find('button[data-action="templates"]'),
+      find('button[data-action="scripts"]'),
       find('button[data-action="followups"]'),
       find('.ikono-translator-audio-input'),
       find('[data-subview]'),

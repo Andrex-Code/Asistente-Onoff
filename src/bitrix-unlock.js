@@ -91,27 +91,33 @@
   const TC_FORMAT = /^\d{3,10}(?:-[A-Z0-9]{1,5}){0,4}$/;
   const normalizeTc = value => clean(value,32).toUpperCase().replace(/^TC[\s:-]*/,'').replace(/\s+/g,'');
   const panelStyle = `
-    color-scheme: light; color:#16352b; background:#f7faf8;
-    border:1px solid #8ab09f; border-radius:16px; padding:18px;
-    max-width:calc(100vw - 24px); max-height:calc(100vh - 24px);
-    box-sizing:border-box; overflow:auto; font:14px system-ui,sans-serif;
+    color:var(--on-text,#16352b); background:var(--on-surface,#fff);
+    border:1px solid var(--on-line,#a5bdb3); border-radius:18px; padding:1.25rem; box-shadow:var(--on-shadow,0 10px 32px #15352a30);
+    max-width:calc(100vw - 24px); max-height:calc(100dvh - 24px);
+    box-sizing:border-box; overflow:auto; font:calc(14px * var(--on-scale,1))/1.5 system-ui,sans-serif;
   `;
   const theme = `
-    :host { font:14px system-ui,sans-serif; color:#16352b; }
-    h2,p,pre { margin:0; } h2 { font-size:1.15rem; }
-    input,textarea,button { font:inherit; padding:.5rem; box-sizing:border-box; color:#16352b; background:#fff; border:1px solid #789c8c; border-radius:8px; }
-    button:not(:disabled) {cursor:pointer;} button:focus-visible,input:focus-visible,textarea:focus-visible {outline:2px solid #195b47;outline-offset:2px;}
-    [data-primary] {background:#195b47;color:#fff;border-color:#195b47;font-weight:600;}
+    :host { font:calc(14px * var(--on-scale,1))/1.5 system-ui,sans-serif; color:var(--on-text,#16352b); }
+    h2,p,pre { margin:0; } h2 { font-size:1.25em; letter-spacing:-.015em; }
+    input,textarea,button { font:inherit; padding:.5rem .7rem; min-height:2.5rem; box-sizing:border-box; color:var(--on-text,#16352b); background:var(--on-surface,#fff); border:1px solid var(--on-control,#789c8c); border-radius:9px; }
+    button:not(:disabled) {cursor:pointer;} button:focus-visible,input:focus-visible,textarea:focus-visible {outline:2px solid var(--on-focus,#195b47);outline-offset:2px;}
+    [data-primary] {background:var(--on-accent,#195b47);color:var(--on-accent-text,#fff);border-color:var(--on-accent,#195b47);font-weight:700;}
+    [data-primary]:hover:not(:disabled) {background:var(--on-accent-hover,#124b39);}
+    small,[role=status],input::placeholder,textarea::placeholder {color:var(--on-muted,#396050);opacity:1;}
+    button:disabled {opacity:.6;cursor:not-allowed;}
+    a:focus-visible {outline:2px solid var(--on-focus,#195b47);outline-offset:2px;}
     [data-close] {margin-left:auto;} [hidden] {display:none!important;}
     .head,.row {display:flex;gap:.55rem;align-items:center;flex-wrap:wrap;}
   `;
   function prepareDialog(label, parent, onClose) {
     const dialog = document.createElement('dialog');
+    dialog.classList.add('onoff-task-surface');
     dialog.style.cssText = panelStyle;
     dialog.setAttribute('aria-label', label);
     dialog.addEventListener('close', () => {
       dialog.remove();
-      if (parent?.isConnected) parent.focus();
+      if (parent?.isConnected && !parent.closest('[hidden]')) parent.focus({preventScroll:true});
+      else document.querySelector('.ikono-translator-launcher')?.focus({preventScroll:true});
       if (onClose) onClose();
     }, {once:true});
     return dialog;
@@ -121,14 +127,14 @@
     return chrome.runtime.sendMessage({type:'ONOFF_BITRIX_UNLOCK_WRITE',request});
   }
 
-  async function writeUnlock({record,deal,proof,contactPhone,attemptId,check=false,qa=false,internal=false}) {
+  async function writeUnlock({record,deal,proof,contactPhone,check=false}) {
     const companyId=String(deal?.company?.id??'');
-    if(!qa&&!/^[1-9][0-9]{0,14}$/.test(companyId)) return {ok:false,saved:false,error:'Falta confirmar la compañía en Bitrix.'};
+    if(!/^[1-9][0-9]{0,14}$/.test(companyId)) return {ok:false,saved:false,error:'Falta confirmar la compañía en Bitrix.'};
     const bytes=new Uint8Array(await proof.arrayBuffer());
     let binary='';
     for(let offset=0;offset<bytes.length;offset+=8192) binary+=String.fromCharCode(...bytes.subarray(offset,offset+8192));
-    const customer=qa?{}:{tc:record.tc,dealId:new URL(record.url).pathname.split('/')[4],companyId,name:record.name,document:record.document};
-    return sendUnlock({mode:qa?'qa':internal?'qa-deal':'live',...customer,...(qa||internal?{attemptId}:{contactPhone}),proof:{mime:proof.type,base64:btoa(binary)},confirmed:!check,check});
+    const customer={tc:record.tc,dealId:new URL(record.url).pathname.split('/')[4],companyId,name:record.name,document:record.document};
+    return sendUnlock({mode:'live',...customer,contactPhone,proof:{mime:proof.type,base64:btoa(binary)},confirmed:!check,check});
   }
 
   function mountLauncher(panel, query, createTask=writeUnlock) {
@@ -144,11 +150,11 @@
     open.addEventListener('click', event => {
       event.preventDefault(); event.stopPropagation();
       if (document.querySelector('dialog.onoff-create-task-open')) return;
-      showTaskTypes(open, query, '', createTask, false, ikonoContact());
+      showTaskTypes(open, query, '', createTask, ikonoContact());
     });
   }
 
-  function showTaskTypes(open, query, previousTc = '', createTask, internalMode = false, contact = null) {
+  function showTaskTypes(open, query, previousTc = '', createTask, contact = null) {
     const dialog = prepareDialog('Crear tarea', open);
     dialog.classList.add('onoff-create-task-open');
     const surface = document.createElement('div');
@@ -156,17 +162,15 @@
     const root = surface.attachShadow({mode:'open'});
     root.innerHTML = `
       <style>${theme}
-        main {display:grid;gap:.85rem;width:min(29rem,76vw);}
+        main {display:grid;gap:.85rem;width:min(calc(29rem * var(--on-scale,1)),76vw);}
         form,label,ul {display:grid;gap:.5rem;} ul {list-style:none;margin:0;padding:0;}
-        .card {display:grid;gap:.25rem;width:100%;text-align:left;padding:.8rem;}
+        .card {display:grid;gap:.25rem;width:100%;text-align:left;padding:.85rem 1rem;background:var(--on-raised,#f4f7f6);}
         small,p {line-height:1.5;}
       </style>
       <main>
         <div class="head"><h2>Crear tarea</h2><button type="button" data-close>Cerrar</button></div>
-        <p>Elige el tipo de tarea que quieres preparar.</p>
+        <p data-step>Elige el tipo de tarea que quieres preparar.</p>
         <button type="button" class="card" data-kind><strong>Desbloqueo de módulos</strong><small>Confirma la TC y crea la tarea con el comprobante.</small></button>
-        <button type="button" class="card" data-demo><strong>Prueba sin TC</strong><small>Usa el mismo flujo de guardado, sin cliente ni Cartera.</small></button>
-        <button type="button" class="card" data-test-deal><strong>Prueba con TC</strong><small>Solo una negociación interna autorizada. Sin Cartera.</small></button>
         <form hidden>
           <label>Número de TC <input name="tc" maxlength="32" placeholder="Ej. TC5900 o TC6143-C" autocomplete="off" required></label>
           <div class="row"><button type="submit" data-primary>Buscar negociación</button></div>
@@ -193,34 +197,25 @@
     };
     root.querySelector('[data-confirm-no]').onclick = () => { resetConfirmation(); field.focus(); field.select?.(); };
     let revision = 0;
-    let internal = internalMode;
-    function pickMode(testing) {
-      internal=testing;
-      revision++;
-      list.replaceChildren();
-      resetConfirmation();
-      submit.disabled=false;
-      form.hidden=false;
-      if(!field.value&&contact?.candidates.length===1){
-        field.value='TC'+contact.candidates[0];
-        status.textContent='TC sugerida por el nombre del chat de iKono. Puedes corregirla antes de buscar en Bitrix.';
-        field.focus();
-        return true;
-      }else if(!field.value&&contact?.candidates.length>1){
-        status.textContent='Hay varias TC en el nombre del chat: '+contact.candidates.map(tc=>'TC'+tc).join(', ')+'. Ingresa la que corresponda.';
-      }else status.textContent=internal?'Usa la TC de una negociación interna autorizada.':'';
+    function selectKind() {
+      if (!contact) {
+        status.textContent = 'Abre el chat del contacto en iKono para crear la tarea.';
+        return;
+      }
+      form.hidden = false;
+      kind.hidden = true;
+      root.querySelector('h2').textContent = 'Desbloqueo de módulos';
+      root.querySelector('[data-step]').textContent = '1 de 2 · Confirma la negociación de la atención.';
+      dialog.setAttribute('aria-label','Confirmar negociación');
+      if (!field.value && contact.candidates.length === 1) {
+        field.value = 'TC' + contact.candidates[0];
+        form.dispatchEvent(new Event('submit',{cancelable:true}));
+      } else if (!field.value && contact.candidates.length > 1) {
+        status.textContent = 'Hay varias TC en el nombre del chat: ' + contact.candidates.map(tc=>'TC'+tc).join(', ') + '. Ingresa la que corresponda.';
+      }
       field.focus();
-      return false;
     }
-    kind.onclick=()=>pickMode(false);
-    root.querySelector('[data-test-deal]').onclick=()=>{
-      if(pickMode(true))form.dispatchEvent(new Event('submit',{cancelable:true}));
-    };
-    root.querySelector('[data-demo]').onclick = () => {
-      if (!dialog.open) return;
-      dialog.close();
-      showDraft(open, null, () => showTaskTypes(open, query, '', createTask, false, contact), createTask, true);
-    };
+    kind.onclick = selectKind;
     form.addEventListener('input', () => { revision++; list.replaceChildren(); resetConfirmation(); status.textContent=''; submit.disabled=false; });
     form.addEventListener('submit', async event => {
       event.preventDefault();
@@ -255,7 +250,7 @@
           confirmYes.onclick = () => {
             if (version !== revision || !dialog.open) return;
             dialog.close();
-            showDraft(open, deal, () => showTaskTypes(open, query, tc, createTask, internal, contact), createTask, false, internal, contact);
+            showDraft(open, deal, () => showTaskTypes(open, query, tc, createTask, contact), createTask, contact);
           };
           confirmYes.focus();
         };
@@ -275,14 +270,12 @@
     root.querySelector('[data-close]').onclick=() => dialog.close();
     dialog.addEventListener('close', () => {revision++;}, {once:true});
     document.body.append(dialog); dialog.showModal();
-    if (internalMode) pickMode(true);
-    if (previousTc) { field.value = 'TC'+previousTc; pickMode(internalMode); }
+    if (previousTc) { field.value = 'TC'+previousTc; selectKind(); }
   }
 
-  function showDraft(open, deal, back, createTask, qa=false, internal=false, contact=null) {
-    const record = qa?null:fromDeal(deal);
-    const testing = qa||internal;
-    const dialog = prepareDialog(qa?'Prueba sin TC':'Desbloqueo de módulos',open);
+  function showDraft(open, deal, back, createTask, contact=null) {
+    const record = fromDeal(deal);
+    const dialog = prepareDialog('Desbloqueo de módulos',open);
     dialog.classList.add('onoff-create-task-open');
       const surface = document.createElement('div');
       dialog.append(surface);
@@ -290,61 +283,65 @@
       root.innerHTML = `
         <style>
           ${theme}
-          form { display:grid; gap:.75rem; width:min(29rem, 78vw); }
-          h2,p,pre { margin:0; }
+          form { display:grid; grid-template-rows:minmax(0,1fr) auto; width:min(calc(29rem * var(--on-scale,1)),78vw); max-height:calc(100dvh - 4rem); }
+          .draft-body {display:grid; gap:.65rem; overflow:auto; padding:.15rem .3rem .65rem .15rem; scrollbar-width:thin;}
+          .draft-actions {display:flex; gap:.55rem; flex-wrap:wrap; align-items:center; padding:.7rem .1rem .1rem; border-top:1px solid var(--on-line,#a5bdb3);}
+          .draft-actions [data-direct] {margin-inline-start:auto;display:flex;gap:.5rem;flex-wrap:wrap;}
+          .draft-label {font-weight:650;} [data-proof-chooser] {display:grid;gap:.65rem;}
+          @media(max-width:450px){.draft-actions [data-direct] {width:100%;margin:0;}.draft-actions [data-direct] button{flex:1;}}
+          input::file-selector-button {border:0; border-radius:6px; padding:.28rem .52rem; margin-inline-end:.5rem; background:var(--on-tint,#edf5ef); color:var(--on-ink,#195b47); font:inherit; font-weight:650; cursor:pointer;}
+          h2,p,pre { margin:0; } .step {color:var(--on-muted,#396050);font-weight:650;}
+          [data-case] {border-radius:9px;padding:.55rem .7rem;background:var(--on-tint,#edf5ef);color:var(--on-ink,#195b47);font-weight:650;}
           label { display:grid;gap:.25rem; }
           input,textarea,button { font:inherit; padding:.4rem; box-sizing:border-box; }
           input:not([type=checkbox]),textarea { width:100%; }
           .row { display:flex; gap:.5rem; flex-wrap:wrap; }
-          [data-proof-preview] { display:block; max-width:100%; max-height:220px; width:auto; height:auto; margin-inline:auto; border:1px solid #8ab09f; border-radius:8px; background:#fff; }
-          pre { white-space:pre-wrap; overflow-wrap:anywhere; background:#edf5ef; padding:.6rem; }
+          [data-proof-preview] { display:block; max-width:100%; max-height:220px; width:auto; height:auto; margin-inline:auto; border:1px solid var(--on-line,#a5bdb3); border-radius:8px; background:var(--on-raised,#fff); }
+          pre { white-space:pre-wrap; overflow-wrap:anywhere; background:var(--on-raised,#edf5ef); padding:.75rem; border:1px solid var(--on-line,#a5bdb3); border-radius:10px; font:inherit; }
           [hidden] { display:none; }
         </style>
         <form>
+          <div class="draft-body">
           <h2>Desbloqueo de módulos</h2>
+          <p class="step">2 de 2 · Adjunta el comprobante y revisa</p>
           <p data-case></p>
           <p data-client></p>
           <p data-document></p>
           <p data-gestion hidden></p>
-          <label>Subir comprobante de pago <input name="proof" type="file" accept="application/pdf,image/jpeg,image/png,image/webp"></label>
-          <label>O pega la imagen del comprobante
+          <div data-proof-chooser>
+          <label><span class="draft-label">Subir comprobante de pago</span><input name="proof" type="file" accept="application/pdf,image/jpeg,image/png,image/webp"></label>
+          <label><span class="draft-label">O pega la imagen del comprobante</span>
             <textarea name="pasteProof" rows="2" placeholder="Haz clic aquí y presiona Ctrl+V"></textarea>
           </label>
+          </div>
           <div class="row" data-proof-state hidden>
             <span data-proof-name></span><button type="button" data-clear-proof>Quitar comprobante</button>
           </div>
           <canvas data-proof-preview hidden role="img" aria-label="Vista previa del comprobante"></canvas>
           <p role="status" aria-live="polite" data-status>Adjunta o pega el comprobante para revisar la tarea.</p>
-          <pre hidden></pre>
-          <section hidden data-direct>
-            <button type="button" data-confirm-create data-primary>Confirmar y crear tarea</button>
-            <button type="button" data-check-create hidden>Consultar resultado</button>
-          </section>
-          <div class="row"><button type="button" data-back>Cambiar TC</button><button type="button" data-close>Cerrar</button></div>
+          <pre aria-label="Vista previa de la tarea" hidden></pre>
+          </div>
+          <div class="draft-actions">
+            <button type="button" data-back>Cambiar TC</button><button type="button" data-close>Cerrar</button>
+            <section data-direct>
+              <button type="button" data-confirm-create data-primary disabled>Confirmar y crear tarea</button>
+              <button type="button" data-check-create hidden>Consultar resultado</button>
+            </section>
+          </div>
         </form>`;
       const form = root.querySelector('form'), output = root.querySelector('pre'), status = root.querySelector('[data-status]');
       const title = root.querySelector('h2');
       const fields = Object.fromEntries([...form.querySelectorAll("[name]")].map(el => [el.getAttribute("name"), el]));
-      if(testing){
-        title.textContent=internal?'Prueba con TC':'Prueba sin TC';
-        root.querySelector('[data-confirm-create]').textContent='Confirmar y crear prueba';
-        if(qa)root.querySelector('[data-back]').textContent='Volver';
-        fields.proof.accept='image/jpeg,image/png,image/webp';
-      }
       title.id = 'onoff-unlock-heading';
       dialog.setAttribute('aria-label', title.textContent);
-      root.querySelector('[data-case]').textContent = qa?'SAC TiendasOn → Finalizadas Solicitud. Sin cliente ni Cartera. Usa solo una imagen ficticia.':'TC' + record.tc + ' · ' + clean(deal.title, 160) + (internal?' · Finalizadas Solicitud, sin Cartera ni TryAdmin. Usa una imagen ficticia.':'');
-      root.querySelector('[data-client]').textContent = qa?'':'Titular: ' + (record.name || 'No disponible');
-      root.querySelector('[data-document]').textContent = testing?'':'Documento: ' + (record.document || 'No disponible');
+      root.querySelector('[data-case]').textContent = 'TC' + record.tc + ' · ' + clean(deal.title, 160) + ' · Escalado Cartera';
+      root.querySelector('[data-client]').textContent = 'Titular: ' + (record.name || 'No disponible');
+      root.querySelector('[data-document]').textContent = 'Documento: ' + (record.document || 'No disponible');
       const gestion = root.querySelector('[data-gestion]');
-      gestion.hidden = qa;
-      gestion.textContent = internal ? 'Gestión SAC: PRUEBA INTERNA' :
-        contact?.phone ? 'Gestión SAC: iKono ' + contact.phone :
-        contact ? 'Gestión SAC: iKono (el chat no muestra un celular único)' : 'Abre el chat del contacto en iKono e inicia el flujo allí.';
+      gestion.hidden = false;
+      gestion.textContent = contact?.phone ? 'Gestión SAC: iKono ' + contact.phone : 'Gestión SAC: iKono (el chat no muestra un celular único)';
       let values;
-      try {
-        values = testing?{title:internal?'TC'+record.tc+' - DESBLOQUEO DE MÓDULOS [PRUEBA INTERNA]':'[PRUEBA INTERNA] Desbloqueo de módulos',description:'Comprobante ficticio. No requiere gestión.'}:draft(record, record.name, record.document, '');
-      }
+      try { values = draft(record, record.name, record.document, ''); }
       catch {
         status.textContent = 'Bitrix no devolvió todos los datos del titular. Revisa la negociación antes de continuar.';
         fields.proof.disabled = true;
@@ -355,21 +352,18 @@
       let selectedProof = null;
       let submitting = false;
       let outcomeUncertain = false;
-      let attemptId;
       let directReady = false;
-      const direct = root.querySelector('[data-direct]');
       const create = root.querySelector('[data-confirm-create]');
       create.disabled=true;
-      if(qa)direct.hidden=false;
       const goBack = root.querySelector('[data-back]');
       const close = root.querySelector('[data-close]');
       const check = root.querySelector('[data-check-create]');
       const clear = root.querySelector('[data-clear-proof]');
       const send = async (checking) => {
         if (!dialog.open || !directReady || !selectedProof || submitting || (!checking && outcomeUncertain)) return;
-        if (!testing && !checking) {
+        if (!checking) {
           const current = ikonoContact();
-          if (!contact || current?.room !== contact.room || current.title !== contact.title || current.phone !== contact.phone) {
+          if (!contact || !current || current.room !== contact.room || current.title !== contact.title || current.phone !== contact.phone) {
             status.textContent = 'No se pudo confirmar el mismo contacto. Abre su chat en iKono e inicia de nuevo.';
             return;
           }
@@ -378,9 +372,9 @@
         for (const el of [create,check,fields.proof,fields.pasteProof,goBack,close,clear]) el.disabled = true;
         status.textContent = checking ? 'Consultando el radicado en Bitrix…' : 'Creando la tarea en Bitrix…';
         try {
-          if(testing&&!attemptId)attemptId=crypto.randomUUID();
-          const result = await createTask({record,deal,draft:values,proof:selectedProof,check:checking,qa,internal,...(testing?{attemptId}:{contactPhone:contact?.phone})});
-          const id=confirmedTaskId(result,testing?'Finalizadas Solicitud':'Escalado Cartera');
+          form.setAttribute('aria-busy','true');
+          const result = await createTask({record,deal,draft:values,proof:selectedProof,check:checking,contactPhone:contact?.phone});
+          const id=confirmedTaskId(result);
           if (!id) {
             outcomeUncertain = outcomeUncertain || result?.saved !== false;
             status.textContent = result?.error || 'Bitrix no confirmó el resultado. Consulta antes de repetir.';
@@ -393,6 +387,7 @@
           status.textContent = 'No pude confirmar el resultado. Usa Consultar resultado para no crear un duplicado.';
         } finally {
           submitting = false;
+          form.removeAttribute('aria-busy');
           check.hidden = !outcomeUncertain;
           check.disabled = false;
           for (const el of [fields.proof,fields.pasteProof,goBack,clear,create]) el.disabled = outcomeUncertain;
@@ -403,6 +398,7 @@
       check.onclick=()=>send(true);
       dialog.addEventListener('cancel', event => { if (submitting) event.preventDefault(); });
       const proofState = root.querySelector('[data-proof-state]');
+      const proofChooser = root.querySelector('[data-proof-chooser]');
       const proofName = root.querySelector('[data-proof-name]');
       const preview = root.querySelector('[data-proof-preview]');
       const clearPreview = () => {
@@ -432,7 +428,6 @@
       }
       const resetDraft = () => {
         directReady = false;
-        direct.hidden = !qa;
         create.disabled=true;
 
         output.hidden = true;
@@ -444,6 +439,7 @@
         clearPreview();
         selectedProof = null;
         proofState.hidden = true;
+        proofChooser.hidden = false;
         proofName.textContent = '';
         if (!file) {
           status.textContent = 'Selecciona un archivo o pega la imagen del comprobante.';
@@ -452,19 +448,18 @@
         status.textContent = 'Validando comprobante…';
         try {
           await validateProof(file);
-          if(testing&&!file.type.startsWith('image/'))throw Error('Para la prueba adjunta una imagen ficticia en PNG, JPG o WEBP.');
           if (current !== revision || !dialog.open) return;
           await showProofPreview(file, current);
           if (current !== revision || !dialog.open) return;
           selectedProof = file;
           proofName.textContent = source === 'clipboard' ? 'Imagen pegada' : 'Archivo: ' + clean(file.name, 120);
           proofState.hidden = false;
+          proofChooser.hidden = true;
           status.textContent = 'Revisa los datos y confirma la creación en Bitrix.';
           output.textContent = values.title + '\n\n' + values.description;
           output.hidden = false;
           directReady = true;
           create.disabled=false;
-          direct.hidden = !directReady;
         } catch (error) {
           if (current === revision && dialog.open) {
             fields.proof.value = '';
@@ -487,7 +482,9 @@
       });
       root.querySelector('[data-clear-proof]').onclick = () => {
         fields.proof.value = '';
-        return setProof(null);
+        const result = setProof(null);
+        fields.proof.focus();
+        return result;
       };
       form.addEventListener('submit', event=>event.preventDefault());
       root.querySelector('[data-close]').addEventListener('click', () => dialog.close());
@@ -505,22 +502,31 @@
   function showTaskResult(id) {
     if (!/^[1-9][0-9]{0,14}$/.test(id)) return;
     const panel = document.createElement('section');
-    panel.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:2147483647;max-width:calc(100vw - 32px);';
+    panel.classList.add('onoff-task-surface');
+    panel.style.cssText = 'align-self:flex-end;pointer-events:auto;';
+    let stack = document.querySelector('.onoff-task-result-stack');
+    if (!stack) {
+      stack = document.createElement('aside');
+      stack.className = 'onoff-task-result-stack';
+      stack.setAttribute('aria-label','Tareas creadas en Bitrix');
+      stack.style.cssText = 'display:flex;flex-direction:column;gap:8px;position:fixed;right:16px;bottom:16px;z-index:2147483647;max-width:calc(100vw - 32px);max-height:calc(100dvh - 32px);overflow:auto;overscroll-behavior:contain;pointer-events:none;padding:3px;';
+      document.body.append(stack);
+    }
     const root = panel.attachShadow({mode:'closed'});
-    root.innerHTML = `<style>${theme} article {display:grid;gap:.65rem;background:#fff;border:1px solid #8ab09f;border-radius:12px;padding:1rem;box-shadow:0 4px 20px #0002} article a {color:#195b47;font-weight:600}</style>
+    root.innerHTML = `<style>${theme} article {display:grid;gap:.65rem;background:var(--on-surface,#fff);border:1px solid var(--on-line,#a5bdb3);border-radius:14px;padding:1rem;box-shadow:var(--on-shadow,0 4px 20px #0002)} article a {color:var(--on-ink,#195b47);font-weight:700}</style>
       <article aria-label="Tarea creada"><div class="head"><h2>Tarea creada</h2><button type="button" aria-label="Cerrar resultado">×</button></div>
-      <div class="row"><a target="_blank" rel="noopener noreferrer"></a><button type="button" data-copy-link>Copiar enlace</button></div>
+      <p>Escalado Cartera</p><div class="row"><a target="_blank" rel="noopener noreferrer"></a><button type="button" data-copy-link>Copiar enlace</button></div>
       <input type="url" aria-label="Enlace de la tarea" readonly hidden><p role="status" aria-live="polite"></p></article>`;
     const link = root.querySelector('a');
     link.href = PORTAL + GROUP_TASK_PATH + 'task/view/' + id + '/';
     link.textContent = 'Abrir tarea #' + id + ' en Bitrix';
-    root.querySelector('button').onclick = () => panel.remove();
+    root.querySelector('button').onclick = () => { panel.remove(); if (!stack.children.length) stack.remove(); };
     root.querySelector('[data-copy-link]').onclick = async () => {
-      const status=root.querySelector('p');
+      const status=root.querySelector('[role=status]');
       try{await navigator.clipboard.writeText(link.href);status.textContent='Enlace copiado.';}
       catch{const field=root.querySelector('input');field.hidden=false;field.value=link.href;field.focus();field.select();status.textContent='Presiona Ctrl+C para copiar el enlace.';}
     };
-    document.body.append(panel);
+    stack.append(panel);
     link.focus();
   }
 

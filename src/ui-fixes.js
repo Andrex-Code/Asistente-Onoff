@@ -28,6 +28,7 @@
     observer.observe(panel, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
 
     window.addEventListener('resize', () => positionSideWindow(panel));
+    window.addEventListener('onoff:appearance-resized', () => requestAnimationFrame(() => positionSideWindow(panel)));
     window.addEventListener('scroll', () => positionSideWindow(panel), true);
 
     enableFollowUpFields(panel);
@@ -43,7 +44,7 @@
   }
 
   function handlePanelMouseDown(event) {
-    if (event.target.closest('input, textarea, select, [contenteditable="true"]')) {
+    if (event.target.closest('input, textarea, select, [contenteditable="true"], [data-size-step], [data-menu-close]')) {
       event.stopPropagation();
       return;
     }

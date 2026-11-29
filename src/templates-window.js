@@ -52,6 +52,7 @@
     panelObserver.observe(panel, { childList: true, subtree: true });
 
     window.addEventListener('resize', keepInside);
+    window.addEventListener('onoff:appearance-resized', () => requestAnimationFrame(keepInside));
   }
 
   function bindButton() {

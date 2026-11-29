@@ -21,6 +21,7 @@
     observer.observe(launcher, { attributes: true, attributeFilter: ['style', 'class'] });
 
     window.addEventListener('resize', schedulePosition);
+    window.addEventListener('onoff:appearance-resized', schedulePosition);
     window.addEventListener('scroll', schedulePosition, true);
     launcher.addEventListener('click', () => {
       window.requestAnimationFrame(schedulePosition);

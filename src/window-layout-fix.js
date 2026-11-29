@@ -78,6 +78,7 @@
 
     chrome.storage.onChanged.addListener(handleStorageChange);
     window.addEventListener('resize', scheduleKeepInside);
+    window.addEventListener('onoff:appearance-resized', scheduleKeepInside);
   }
 
   async function loadManualState() {
