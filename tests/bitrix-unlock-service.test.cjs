@@ -6,10 +6,11 @@ const ref='1'.repeat(64);
 const mapping=Object.fromEntries(['tc','product','priority','category','detail'].map(k=>[k,{field:'UF_CUSTOM_'+k.toUpperCase(),value:'verified '+k}]));
 mapping.phone={field:'UF_AUTO_12345'};
 function fixture({failAdd=false, wrongFile=false}={}){
-  let record,task;
+  let task,nextTask=245;
+  const records=new Map(),tasks=new Map();
   const methods=[];
   const data={reference:ref,creator:'9',responsible:'8',folder:'33',tcField:'UF_CRM_TC',identityField:'UF_CRM_NIT',mapping,
-    journal:{read:async()=>record,claim:async(_,value)=>{if(record)return false;record=value;return true;},save:async(_,value)=>{record=value;}},
+    journal:{read:async key=>records.get(key),claim:async(key,value)=>{if(records.has(key))return false;records.set(key,value);return true;},save:async(key,value)=>{records.set(key,value);}},
     bitrix:async(method,p)=>{
       methods.push(method);
       switch(method){
@@ -18,11 +19,14 @@ function fixture({failAdd=false, wrongFile=false}={}){
         case 'crm.company.get':return {ID:88,TITLE:'Comercial Ficticio',UF_CRM_NIT:'900000001',PHONE:[{VALUE:'3990000001'}]};
         case 'tasks.task.getFields':return {fields:Object.fromEntries(Object.values(mapping).map(v=>[v.field,{type:'string'}]))};
         case 'disk.folder.uploadFile':return {ID:27,PARENT_ID:33,SIZE:Buffer.from(p.fileContent[1],'base64').length};
-        case 'tasks.task.add':task={...p.fields,id:245,stageId:2,UF_TASK_WEBDAV_FILES:['28']};if(failAdd)throw Error('timeout');return {task:{id:245}};
-        case 'tasks.task.list':return {tasks:task?[task]:[]};
-        case 'tasks.task.get':return {task:{...task}};
-        case 'task.stages.movetask':task.stageId=p.stageId;return true;
-        case 'disk.attachedObject.get':return {OBJECT_ID:wrongFile?77:27,ENTITY_ID:245,ENTITY_TYPE:'tasks_task'};
+        case 'tasks.task.add':{
+          const id=nextTask++;task={...p.fields,id,stageId:2,UF_TASK_WEBDAV_FILES:[String(id-217)]};tasks.set(String(id),task);
+          if(failAdd)throw Error('timeout');return {task:{id}};
+        }
+        case 'tasks.task.list':return {tasks:[...tasks.values()]};
+        case 'tasks.task.get':return {task:{...tasks.get(String(p.taskId))}};
+        case 'task.stages.movetask':tasks.get(String(p.id)).stageId=p.stageId;return true;
+        case 'disk.attachedObject.get':return {OBJECT_ID:wrongFile?77:27,ENTITY_ID:Number(p.id)+217,ENTITY_TYPE:'tasks_task'};
         default:throw Error('Unexpected method');
       }
     }};
@@ -37,6 +41,17 @@ test('QA uses the selected image, with no CRM or Cartera',async()=>{
   assert.ok(!f.methods.includes('crm.deal.get'));
   assert.equal(f.methods.filter(m=>m==='tasks.task.add').length,1);
   assert.ok(f.methods.includes('disk.attachedObject.get'));
+});
+test('two separately confirmed tests with the same image get distinct tasks and can each be recovered',async()=>{
+  const f=fixture(), args={...f.data,mode:'qa'};
+  const one={confirmed:true,attemptId:'11111111-1111-4111-8111-111111111111',proof:sample};
+  const two={...one,attemptId:'22222222-2222-4222-8222-222222222222'};
+  const a=await runUnlock({...args,input:one});
+  const b=await runUnlock({...args,input:two});
+  assert.notEqual(a.taskId,b.taskId);
+  assert.deepEqual(await runUnlock({...args,input:one,check:true}),a);
+  assert.deepEqual(await runUnlock({...args,input:two}),b);
+  assert.equal(f.methods.filter(m=>m==='tasks.task.add').length,2);
 });
 test('real write verifies both CRM links, customs, destination, and deduplicates',async()=>{
   const f=fixture();
@@ -143,7 +158,7 @@ test('QA with a TC verifies the sole configured CRM fixture and saves only to Fi
     if(method==='crm.company.get')return {...result,TITLE:fixtureDeal.companyTitle};
     return result;
   };
-  const args={...f.data,mode:'qa-deal',qaDeal:fixtureDeal,input:{...live,proof:sample}};
+  const args={...f.data,mode:'qa-deal',qaDeal:fixtureDeal,input:{...live,proof:sample,attemptId:'33333333-3333-4333-8333-333333333333'}};
   await assert.rejects(runUnlock({...args,input:{...args.input,companyId:'101'}}),{status:403});
   await assert.rejects(runUnlock({...args,input:{...args.input,proof:live.proof}}),{status:400});
   assert.deepEqual(f.methods,[]);
@@ -165,4 +180,7 @@ test('QA with a TC verifies the sole configured CRM fixture and saves only to Fi
   f.task().TITLE='[PRUEBA INTERNA] TC12345 - DESBLOQUEO DE MÓDULOS';
   await assert.rejects(runUnlock({...args,check:true}),{status:425});
   assert.equal(f.methods.filter(x=>x==='tasks.task.add').length,1);
+  const second=await runUnlock({...args,input:{...args.input,attemptId:'44444444-4444-4444-8444-444444444444'}});
+  assert.notEqual(second.taskId,saved.taskId);
+  assert.equal(f.methods.filter(x=>x==='tasks.task.add').length,2);
 });

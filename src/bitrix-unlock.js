@@ -121,14 +121,14 @@
     return chrome.runtime.sendMessage({type:'ONOFF_BITRIX_UNLOCK_WRITE',request});
   }
 
-  async function writeUnlock({record,deal,proof,contactPhone,check=false,qa=false,internal=false}) {
+  async function writeUnlock({record,deal,proof,contactPhone,attemptId,check=false,qa=false,internal=false}) {
     const companyId=String(deal?.company?.id??'');
     if(!qa&&!/^[1-9][0-9]{0,14}$/.test(companyId)) return {ok:false,saved:false,error:'Falta confirmar la compañía en Bitrix.'};
     const bytes=new Uint8Array(await proof.arrayBuffer());
     let binary='';
     for(let offset=0;offset<bytes.length;offset+=8192) binary+=String.fromCharCode(...bytes.subarray(offset,offset+8192));
     const customer=qa?{}:{tc:record.tc,dealId:new URL(record.url).pathname.split('/')[4],companyId,name:record.name,document:record.document};
-    return sendUnlock({mode:qa?'qa':internal?'qa-deal':'live',...customer,...(!qa&&!internal?{contactPhone}:{}),proof:{mime:proof.type,base64:btoa(binary)},confirmed:!check,check});
+    return sendUnlock({mode:qa?'qa':internal?'qa-deal':'live',...customer,...(qa||internal?{attemptId}:{contactPhone}),proof:{mime:proof.type,base64:btoa(binary)},confirmed:!check,check});
   }
 
   function mountLauncher(panel, query, createTask=writeUnlock) {
@@ -355,6 +355,7 @@
       let selectedProof = null;
       let submitting = false;
       let outcomeUncertain = false;
+      let attemptId;
       let directReady = false;
       const direct = root.querySelector('[data-direct]');
       const create = root.querySelector('[data-confirm-create]');
@@ -377,7 +378,8 @@
         for (const el of [create,check,fields.proof,fields.pasteProof,goBack,close,clear]) el.disabled = true;
         status.textContent = checking ? 'Consultando el radicado en Bitrix…' : 'Creando la tarea en Bitrix…';
         try {
-          const result = await createTask({record,deal,draft:values,proof:selectedProof,check:checking,qa,internal,...(!testing?{contactPhone:contact?.phone}:{})});
+          if(testing&&!attemptId)attemptId=crypto.randomUUID();
+          const result = await createTask({record,deal,draft:values,proof:selectedProof,check:checking,qa,internal,...(testing?{attemptId}:{contactPhone:contact?.phone})});
           const id=confirmedTaskId(result,testing?'Finalizadas Solicitud':'Escalado Cartera');
           if (!id) {
             outcomeUncertain = outcomeUncertain || result?.saved !== false;

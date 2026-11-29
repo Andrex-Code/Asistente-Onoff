@@ -44,7 +44,7 @@ for (const multiple of [false, true, 'demo', 'direct', 'qa-deal', 'esencial']) t
   };
   const copies=[];
   const location={origin:'https://onoff.a.ikono.im',hash:'#/room/fixture'};
-  const context=vm.createContext({document,window,Event,MutationObserver:window.MutationObserver,CustomEvent:window.CustomEvent,URL,chrome,btoa,navigator:{clipboard:{writeText:async value=>copies.push(value)}},location,setTimeout,clearTimeout,console,createImageBitmap:async()=>({width:300,height:600,close(){}})});
+  const context=vm.createContext({document,window,Event,MutationObserver:window.MutationObserver,CustomEvent:window.CustomEvent,URL,chrome,btoa,crypto:require('node:crypto'),navigator:{clipboard:{writeText:async value=>copies.push(value)}},location,setTimeout,clearTimeout,console,createImageBitmap:async()=>({width:300,height:600,close(){}})});
   vm.runInContext(fs.readFileSync(path.join(__dirname,'../src/bitrix-unlock.js'),'utf8'),context);
   const writes=[];
   if (multiple === 'direct') {
@@ -129,6 +129,7 @@ for (const multiple of [false, true, 'demo', 'direct', 'qa-deal', 'esencial']) t
     chrome.runtime.sendMessage=async req=>{
       if(req.type!=='ONOFF_BITRIX_UNLOCK_WRITE')return original(req);
       writes.push(req.request);
+      if(writes.length===1)return {ok:false,error:'Respuesta sin confirmar'};
       return {ok:true,taskId:'99903',attachmentVerified:true,crmVerified:true,stage:'Finalizadas Solicitud'};
     };
     root.querySelector('[data-proof-preview]').getContext=()=>({drawImage(){}});
@@ -144,6 +145,11 @@ for (const multiple of [false, true, 'demo', 'direct', 'qa-deal', 'esencial']) t
     assert.equal(writes[0].dealId,'42');
     assert.equal(writes[0].companyId,'66');
     assert.equal(writes[0].contactPhone,undefined);
+    await root.querySelector('[data-check-create]').onclick();
+    assert.equal(writes.length,2);
+    assert.match(writes[0].attemptId,/^[a-f0-9-]{36}$/);
+    assert.equal(writes[1].attemptId,writes[0].attemptId);
+    assert.equal(writes[1].check,true);
     assert.match(roots.get(document.body.lastElementChild).querySelector('a').href,/99903/);
     return;
   }
