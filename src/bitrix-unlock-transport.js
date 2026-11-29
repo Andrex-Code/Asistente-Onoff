@@ -12,7 +12,7 @@ chrome.runtime.onMessage.addListener((m,sender,reply)=>{
       return {ok:false,saved:false,error:'Activa el acceso a Bitrix desde Opciones. La creación requiere autorización para esta instalación.'};
     }
     const req=m.request;
-    if(!['qa','live'].includes(req?.mode))return {ok:false,saved:false,error:'Tipo de tarea no permitido.'};
+    if(!['qa','qa-deal','live'].includes(req?.mode))return {ok:false,saved:false,error:'Tipo de tarea no permitido.'};
     const resp=await fetch(unlockBackend,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
       body:JSON.stringify({...req,action:'unlock-task'}),credentials:'omit',redirect:'error',signal:AbortSignal.timeout(55000)});
     const data=await resp.json().catch(()=>null);

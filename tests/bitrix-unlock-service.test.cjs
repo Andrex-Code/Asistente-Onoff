@@ -118,3 +118,29 @@ test('QA rejects absent and invalid images before any Bitrix request and does no
   await assert.rejects(runUnlock({...qa,input:{confirmed:true,proof:other}}),{status:409});
   assert.equal(f.methods.filter(x=>x==='tasks.task.add').length,1);
 });
+
+test('QA with a TC verifies the sole configured CRM fixture and saves only to Finalizadas Solicitud',async()=>{
+  const f=fixture();
+  const fixtureDeal={tc:'12345-C',dealId:'99',companyId:'88',dealTitle:'TIENDA INTERNA (PRUEBA)',companyTitle:'COMPAÑÍA INTERNA (PRUEBA)'};
+  const original=f.data.bitrix;
+  f.data.bitrix=async(method,params)=>{
+    const result=await original(method,params);
+    if(method==='crm.deal.get')return {...result,TITLE:fixtureDeal.dealTitle};
+    if(method==='crm.company.get')return {...result,TITLE:fixtureDeal.companyTitle};
+    return result;
+  };
+  const args={...f.data,mode:'qa-deal',qaDeal:fixtureDeal,input:{...live,proof:sample}};
+  await assert.rejects(runUnlock({...args,input:{...args.input,companyId:'101'}}),{status:403});
+  await assert.rejects(runUnlock({...args,input:{...args.input,proof:live.proof}}),{status:400});
+  assert.deepEqual(f.methods,[]);
+  await assert.rejects(runUnlock({...args,qaDeal:{...fixtureDeal,dealTitle:'OTHER (PRUEBA)'}}),{status:409});
+  assert.ok(!f.methods.includes('disk.folder.uploadFile'));
+  const saved=await runUnlock(args);
+  assert.equal(saved.stage,'Finalizadas Solicitud');
+  assert.deepEqual(f.task().UF_CRM_TASK,['D_99','CO_88']);
+  assert.equal(f.task().STAGE_ID,'51');
+  assert.match(f.task().TITLE,/^\[PRUEBA INTERNA\]/);
+  assert.match(f.task().DESCRIPTION,/No escalar a Cartera ni desbloquear/);
+  assert.deepEqual(saved,await runUnlock({...args,check:true}));
+  assert.equal(f.methods.filter(x=>x==='tasks.task.add').length,1);
+});

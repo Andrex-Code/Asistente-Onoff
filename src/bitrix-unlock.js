@@ -96,14 +96,14 @@
     return chrome.runtime.sendMessage({type:'ONOFF_BITRIX_UNLOCK_WRITE',request});
   }
 
-  async function writeUnlock({record,deal,proof,check=false,qa=false}) {
+  async function writeUnlock({record,deal,proof,check=false,qa=false,internal=false}) {
     const companyId=String(deal?.company?.id??'');
     if(!qa&&!/^[1-9][0-9]{0,14}$/.test(companyId)) return {ok:false,saved:false,error:'Falta confirmar la compañía en Bitrix.'};
     const bytes=new Uint8Array(await proof.arrayBuffer());
     let binary='';
     for(let offset=0;offset<bytes.length;offset+=8192) binary+=String.fromCharCode(...bytes.subarray(offset,offset+8192));
     const customer=qa?{}:{tc:record.tc,dealId:new URL(record.url).pathname.split('/')[4],companyId,name:record.name,document:record.document};
-    return sendUnlock({mode:qa?'qa':'live',...customer,proof:{mime:proof.type,base64:btoa(binary)},confirmed:!check,check});
+    return sendUnlock({mode:qa?'qa':internal?'qa-deal':'live',...customer,proof:{mime:proof.type,base64:btoa(binary)},confirmed:!check,check});
   }
 
   function mountLauncher(panel, query, createTask=writeUnlock) {
@@ -123,7 +123,7 @@
     });
   }
 
-  function showTaskTypes(open, query, previousTc = '', createTask) {
+  function showTaskTypes(open, query, previousTc = '', createTask, internalMode = false) {
     const dialog = prepareDialog('Crear tarea', open);
     dialog.classList.add('onoff-create-task-open');
     const surface = document.createElement('div');
@@ -141,6 +141,7 @@
         <p>Elige el tipo de tarea que quieres preparar.</p>
         <button type="button" class="card" data-kind><strong>Desbloqueo de módulos</strong><small>Confirma la TC y crea la tarea con el comprobante.</small></button>
         <button type="button" class="card" data-demo><strong>Prueba sin TC</strong><small>Usa el mismo flujo de guardado, sin cliente ni Cartera.</small></button>
+        <button type="button" class="card" data-test-deal><strong>Prueba con TC</strong><small>Solo una negociación interna autorizada. Sin Cartera.</small></button>
         <form hidden>
           <label>Número de TC <input name="tc" maxlength="32" placeholder="Ej. TC5900 o TC6143-C" autocomplete="off" required></label>
           <div class="row"><button type="submit" data-primary>Buscar negociación</button></div>
@@ -167,7 +168,19 @@
     };
     root.querySelector('[data-confirm-no]').onclick = () => { resetConfirmation(); field.focus(); field.select?.(); };
     let revision = 0;
-    kind.onclick = () => { form.hidden=false; field.focus(); };
+    let internal = internalMode;
+    function pickMode(testing) {
+      internal=testing;
+      revision++;
+      list.replaceChildren();
+      resetConfirmation();
+      submit.disabled=false;
+      form.hidden=false;
+      status.textContent=internal?'Usa la TC de una negociación interna autorizada.':'';
+      field.focus();
+    }
+    kind.onclick=()=>pickMode(false);
+    root.querySelector('[data-test-deal]').onclick=()=>pickMode(true);
     root.querySelector('[data-demo]').onclick = () => {
       if (!dialog.open) return;
       dialog.close();
@@ -205,7 +218,7 @@
           confirmYes.onclick = () => {
             if (version !== revision || !dialog.open) return;
             dialog.close();
-            showDraft(open, deal, () => showTaskTypes(open, query, tc, createTask), createTask);
+            showDraft(open, deal, () => showTaskTypes(open, query, tc, createTask, internal), createTask, false, internal);
           };
           confirmYes.focus();
         };
@@ -225,11 +238,13 @@
     root.querySelector('[data-close]').onclick=() => dialog.close();
     dialog.addEventListener('close', () => {revision++;}, {once:true});
     document.body.append(dialog); dialog.showModal();
-    if (previousTc) { field.value = 'TC'+previousTc; kind.onclick(); }
+    if (internalMode) pickMode(true);
+    if (previousTc) { field.value = 'TC'+previousTc; pickMode(internalMode); }
   }
 
-  function showDraft(open, deal, back, createTask, qa=false) {
+  function showDraft(open, deal, back, createTask, qa=false, internal=false) {
     const record = qa?null:fromDeal(deal);
+    const testing = qa||internal;
     const dialog = prepareDialog(qa?'Prueba sin TC':'Desbloqueo de módulos',open);
     dialog.classList.add('onoff-create-task-open');
       const surface = document.createElement('div');
@@ -272,20 +287,20 @@
       const form = root.querySelector('form'), output = root.querySelector('pre'), status = root.querySelector('[data-status]');
       const title = root.querySelector('h2');
       const fields = Object.fromEntries([...form.querySelectorAll("[name]")].map(el => [el.getAttribute("name"), el]));
-      if(qa){
-        title.textContent='Prueba sin TC';
+      if(testing){
+        title.textContent=internal?'Prueba con TC':'Prueba sin TC';
         root.querySelector('[data-confirm-create]').textContent='Confirmar y crear prueba';
-        root.querySelector('[data-back]').textContent='Volver';
+        if(qa)root.querySelector('[data-back]').textContent='Volver';
         fields.proof.accept='image/jpeg,image/png,image/webp';
       }
       title.id = 'onoff-unlock-heading';
       dialog.setAttribute('aria-label', title.textContent);
-      root.querySelector('[data-case]').textContent = qa?'SAC TiendasOn → Finalizadas Solicitud. Sin cliente ni Cartera. Usa solo una imagen ficticia.':'TC' + record.tc + ' · ' + clean(deal.title, 160);
+      root.querySelector('[data-case]').textContent = qa?'SAC TiendasOn → Finalizadas Solicitud. Sin cliente ni Cartera. Usa solo una imagen ficticia.':'TC' + record.tc + ' · ' + clean(deal.title, 160) + (internal?' · Finalizadas Solicitud, sin Cartera ni TryAdmin. Usa una imagen ficticia.':'');
       root.querySelector('[data-client]').textContent = qa?'':'Titular: ' + (record.name || 'No disponible');
-      root.querySelector('[data-document]').textContent = qa?'':'Documento: ' + (record.document || 'No disponible');
+      root.querySelector('[data-document]').textContent = testing?'':'Documento: ' + (record.document || 'No disponible');
       let values;
       try {
-        values = qa?{title:'[PRUEBA INTERNA] Desbloqueo de módulos',description:'Comprobante ficticio. No requiere gestión.'}:draft(record, record.name, record.document, '');
+        values = testing?{title:internal?'[PRUEBA INTERNA] TC'+record.tc+' - DESBLOQUEO DE MÓDULOS':'[PRUEBA INTERNA] Desbloqueo de módulos',description:'Comprobante ficticio. No requiere gestión.'}:draft(record, record.name, record.document, '');
       }
       catch {
         status.textContent = 'Bitrix no devolvió todos los datos del titular. Revisa la negociación antes de continuar.';
@@ -312,8 +327,8 @@
         for (const el of [create,check,fields.proof,fields.pasteProof,goBack,close,clear]) el.disabled = true;
         status.textContent = checking ? 'Consultando el radicado en Bitrix…' : 'Creando la tarea en Bitrix…';
         try {
-          const result = await createTask({record,deal,draft:values,proof:selectedProof,check:checking,qa});
-          const id=confirmedTaskId(result,qa?'Finalizadas Solicitud':'Escalado Cartera');
+          const result = await createTask({record,deal,draft:values,proof:selectedProof,check:checking,qa,internal});
+          const id=confirmedTaskId(result,testing?'Finalizadas Solicitud':'Escalado Cartera');
           if (!id) {
             outcomeUncertain = outcomeUncertain || result?.saved !== false;
             status.textContent = result?.error || 'Bitrix no confirmó el resultado. Consulta antes de repetir.';
@@ -385,7 +400,7 @@
         status.textContent = 'Validando comprobante…';
         try {
           await validateProof(file);
-          if(qa&&!file.type.startsWith('image/'))throw Error('Para la prueba adjunta una imagen ficticia en PNG, JPG o WEBP.');
+          if(testing&&!file.type.startsWith('image/'))throw Error('Para la prueba adjunta una imagen ficticia en PNG, JPG o WEBP.');
           if (current !== revision || !dialog.open) return;
           await showProofPreview(file, current);
           if (current !== revision || !dialog.open) return;
