@@ -13,6 +13,18 @@
 
   const clean = (value, max) => String(value ?? '').trim().replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, max);
 
+  function contactTcs(name) {
+    const label=String(name??'').normalize('NFKC').trim();
+    const found=new Set();
+    for(const match of label.matchAll(/\bTC\s*[-:]?\s*(\d{3,9}(?:-[A-Z0-9]{1,5}){0,4})(?![A-Z0-9-]|[.,/]\d)/gi))found.add(match[1].toUpperCase());
+    for(const match of label.matchAll(/(?:^|\()\s*(\d{3,9}(?:-\d{1,5}-\d{1,5})?)(?![\d-])(?:\s+|\s*[-–—:]\s*|(?=\p{L}))(?=\p{L})/gu))found.add(match[1]);
+    const suffix=label.match(/^[^()\d]{1,120}[-–—]\s*(\d{3,9})(?=\s*(?:\(|$))/u);
+    if(suffix&&!(suffix[1].length===4&&Number(suffix[1])>=1900&&Number(suffix[1])<=2099))found.add(suffix[1]);
+    const bare=label.match(/^\s*(\d{3,8}(?:-\d{1,5}-\d{1,5})?)\s*(?:\(\s*\+?\d{10,15}\s*\))?\s*$/);
+    if(bare)found.add(bare[1]);
+    return [...found];
+  }
+
   function ikonoContact() {
     if (location.origin === PORTAL || !HOSTS.has(location.origin)) return null;
     const header = document.querySelectorAll('.mx_RoomHeader');
@@ -21,7 +33,9 @@
     const label = (header[0].innerText ?? header[0].textContent).trim();
     if (!label) return null;
     const phones = new Set([...label.matchAll(/\(\+?((?:57)?3\d{9})\)/g)].map(match => match[1]));
-    return {room, phone:phones.size === 1 ? [...phones][0] : null};
+    const title=header[0].querySelector('.mx_RoomHeader_name')?.textContent?.trim()||header[0].querySelector('h1')?.textContent?.trim()||
+      document.querySelector('[aria-label^="Abrir sala "][aria-selected="true"]')?.getAttribute('aria-label')?.replace(/^Abrir sala /,'').replace(/ con \d+ mensajes? sin leer\.?$/,'')||'';
+    return {room, title, candidates:contactTcs(title), phone:phones.size === 1 ? [...phones][0] : null};
   }
 
   function fromDeal(deal) {
@@ -187,7 +201,12 @@
       resetConfirmation();
       submit.disabled=false;
       form.hidden=false;
-      status.textContent=internal?'Usa la TC de una negociación interna autorizada.':'';
+      if(!internal&&!field.value&&contact?.candidates.length===1){
+        field.value='TC'+contact.candidates[0];
+        status.textContent='TC sugerida por el nombre del chat de iKono. Puedes corregirla antes de buscar en Bitrix.';
+      }else if(!internal&&!field.value&&contact?.candidates.length>1){
+        status.textContent='Hay varias TC en el nombre del chat: '+contact.candidates.map(tc=>'TC'+tc).join(', ')+'. Ingresa la que corresponda.';
+      }else status.textContent=internal?'Usa la TC de una negociación interna autorizada.':'';
       field.focus();
     }
     kind.onclick=()=>pickMode(false);
@@ -344,7 +363,7 @@
         if (!dialog.open || !directReady || !selectedProof || submitting || (!checking && outcomeUncertain)) return;
         if (!testing && !checking) {
           const current = ikonoContact();
-          if (!contact || current?.room !== contact.room || current.phone !== contact.phone) {
+          if (!contact || current?.room !== contact.room || current.title !== contact.title || current.phone !== contact.phone) {
             status.textContent = 'No se pudo confirmar el mismo contacto. Abre su chat en iKono e inicia de nuevo.';
             return;
           }
@@ -498,6 +517,6 @@
     link.focus();
   }
 
-  if (typeof module !== 'undefined' && module.exports) module.exports = { fromDeal, draft, validateProof, proofFromClipboard, confirmedTaskId };
+  if (typeof module !== 'undefined' && module.exports) module.exports = { fromDeal, draft, validateProof, proofFromClipboard, confirmedTaskId, contactTcs };
   else { globalThis.onoffUnlockPreview = { mountLauncher }; }
 })();

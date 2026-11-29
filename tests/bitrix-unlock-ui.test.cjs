@@ -4,9 +4,23 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { parseHTML } = require('linkedom');
+const {contactTcs} = require('../src/bitrix-unlock');
+
+test('suggest the TC from the contact title without taking phone numbers or truncating Esencial',()=>{
+  for(const [label,expected] of [
+    ['TC20038-1-2 Tienda de prueba (573990000000)',['20038-1-2']],
+    ['20038-1-2 Tienda de prueba',['20038-1-2']],
+    ['20038 Tienda de prueba',['20038']],
+    ['Tienda de prueba - 8437 (573990000000)',['8437']],
+    ['Tienda de prueba (573990000000)',[]],
+    ['573990000000 Tienda de prueba',[]],
+    ['Tienda de prueba - 2026',[]],
+    ['TC8437 y TC20038-1-1',['8437','20038-1-1']]
+  ])assert.deepEqual(contactTcs(label),expected,label);
+});
 
 for (const multiple of [false, true, 'demo', 'direct', 'qa-deal', 'esencial']) test('Create task without writes, ' + (multiple === 'demo' ? 'local fixture without TC, CRM or routing' : multiple === true ? 'explicit selection for two exact deals' : multiple === 'direct' ? 'explicit create and persistent link' : 'automatic fill from one exact deal'), async () => {
-  const {document, window, Event} = parseHTML('<html><body><div class="mx_RoomHeader">Contacto de prueba (573990000000)</div><div class="ikono-translator-panel"><button data-action="templates">Plantillas</button></div></body></html>');
+  const {document, window, Event} = parseHTML('<html><body><div class="mx_RoomHeader"><h1 class="mx_RoomHeader_name">'+(multiple==='esencial'?'TC20038-1-1 ':'TC12345-C ')+'Contacto de prueba (573990000000)</h1></div><div class="ikono-translator-panel"><button data-action="templates">Plantillas</button></div></body></html>');
   const roots = new WeakMap();
   const attach = window.Element.prototype.attachShadow;
   window.Element.prototype.attachShadow = function (options) { const root=attach.call(this,options); roots.set(this,root); return root; };
@@ -86,6 +100,8 @@ for (const multiple of [false, true, 'demo', 'direct', 'qa-deal', 'esencial']) t
   assert.equal(search.hidden,true);
   menuUI.querySelector(multiple==='qa-deal'?'[data-test-deal]':'[data-kind]').onclick();
   assert.equal(search.hidden,false);
+  assert.equal(search.querySelector('input').value,multiple==='qa-deal'?'':multiple==='esencial'?'TC20038-1-1':'TC12345-C');
+  assert.equal(messages.length,0);
   search.querySelector('input').value=multiple==='esencial'?'20038':'TC12345-C';
   search.dispatchEvent(new Event('submit'));
   await new Promise(setImmediate);
