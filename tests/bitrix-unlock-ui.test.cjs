@@ -100,10 +100,14 @@ for (const multiple of [false, true, 'demo', 'direct', 'qa-deal', 'esencial']) t
   assert.equal(search.hidden,true);
   menuUI.querySelector(multiple==='qa-deal'?'[data-test-deal]':'[data-kind]').onclick();
   assert.equal(search.hidden,false);
-  assert.equal(search.querySelector('input').value,multiple==='qa-deal'?'':multiple==='esencial'?'TC20038-1-1':'TC12345-C');
-  assert.equal(messages.length,0);
-  search.querySelector('input').value=multiple==='esencial'?'20038':'TC12345-C';
-  search.dispatchEvent(new Event('submit'));
+  assert.equal(search.querySelector('input').value,multiple==='esencial'?'TC20038-1-1':'TC12345-C');
+  assert.equal(messages.length,multiple==='qa-deal'?1:0);
+  if(multiple==='qa-deal'){
+    assert.equal(messages[0].action,'unlockTc');
+  }else{
+    search.querySelector('input').value=multiple==='esencial'?'20038':'TC12345-C';
+    search.dispatchEvent(new Event('submit'));
+  }
   await new Promise(setImmediate);
   if (multiple === true) {
     const choices=[...menuUI.querySelectorAll('li button')];

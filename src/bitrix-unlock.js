@@ -201,16 +201,21 @@
       resetConfirmation();
       submit.disabled=false;
       form.hidden=false;
-      if(!internal&&!field.value&&contact?.candidates.length===1){
+      if(!field.value&&contact?.candidates.length===1){
         field.value='TC'+contact.candidates[0];
         status.textContent='TC sugerida por el nombre del chat de iKono. Puedes corregirla antes de buscar en Bitrix.';
-      }else if(!internal&&!field.value&&contact?.candidates.length>1){
+        field.focus();
+        return true;
+      }else if(!field.value&&contact?.candidates.length>1){
         status.textContent='Hay varias TC en el nombre del chat: '+contact.candidates.map(tc=>'TC'+tc).join(', ')+'. Ingresa la que corresponda.';
       }else status.textContent=internal?'Usa la TC de una negociación interna autorizada.':'';
       field.focus();
+      return false;
     }
     kind.onclick=()=>pickMode(false);
-    root.querySelector('[data-test-deal]').onclick=()=>pickMode(true);
+    root.querySelector('[data-test-deal]').onclick=()=>{
+      if(pickMode(true))form.dispatchEvent(new Event('submit',{cancelable:true}));
+    };
     root.querySelector('[data-demo]').onclick = () => {
       if (!dialog.open) return;
       dialog.close();
