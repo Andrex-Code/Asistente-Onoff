@@ -157,8 +157,12 @@ test('QA with a TC verifies the sole configured CRM fixture and saves only to Fi
   assert.equal(f.task().RESPONSIBLE_ID,'8');
   assert.equal(f.task().UF_CUSTOM_TC,'12345-C');
   assert.equal(f.task().UF_AUTO_12345,'PRUEBA INTERNA');
-  assert.match(f.task().TITLE,/^\[PRUEBA INTERNA\]/);
+  assert.equal(f.task().TITLE,'TC12345-C - DESBLOQUEO DE MÓDULOS [PRUEBA INTERNA]');
   assert.match(f.task().DESCRIPTION,/No escalar a Cartera ni desbloquear/);
   assert.deepEqual(saved,await runUnlock({...args,check:true}));
+  f.task().TITLE='[PRUEBA INTERNA] TC12345-C - DESBLOQUEO DE MÓDULOS';
+  assert.deepEqual(saved,await runUnlock({...args,check:true}));
+  f.task().TITLE='[PRUEBA INTERNA] TC12345 - DESBLOQUEO DE MÓDULOS';
+  await assert.rejects(runUnlock({...args,check:true}),{status:425});
   assert.equal(f.methods.filter(x=>x==='tasks.task.add').length,1);
 });

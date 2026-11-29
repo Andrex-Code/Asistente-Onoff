@@ -343,7 +343,7 @@
         contact ? 'Gestión SAC: iKono (el chat no muestra un celular único)' : 'Abre el chat del contacto en iKono e inicia el flujo allí.';
       let values;
       try {
-        values = testing?{title:internal?'[PRUEBA INTERNA] TC'+record.tc+' - DESBLOQUEO DE MÓDULOS':'[PRUEBA INTERNA] Desbloqueo de módulos',description:'Comprobante ficticio. No requiere gestión.'}:draft(record, record.name, record.document, '');
+        values = testing?{title:internal?'TC'+record.tc+' - DESBLOQUEO DE MÓDULOS [PRUEBA INTERNA]':'[PRUEBA INTERNA] Desbloqueo de módulos',description:'Comprobante ficticio. No requiere gestión.'}:draft(record, record.name, record.document, '');
       }
       catch {
         status.textContent = 'Bitrix no devolvió todos los datos del titular. Revisa la negociación antes de continuar.';
