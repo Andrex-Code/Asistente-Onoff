@@ -198,14 +198,16 @@
       submit.disabled = true;
       status.textContent = 'Consultando Bitrix…';
       try {
-        const result = await query('tc', tc);
+        const result = await query('unlockTc', tc);
         if (version !== revision || !dialog.open) return;
+        if(result.refine){status.textContent='Hay más negociaciones. Escribe la TC completa con su sufijo.';return;}
         const matches = [];
         const seen = new Set();
         for (const deal of Array.isArray(result.deals) ? result.deals : []) {
           try {
             const record = fromDeal(deal);
-            if (record.tc !== tc || seen.has(record.url)) continue;
+            const esencial=/^2\d{4}$/.test(tc)&&record.tc.startsWith(tc+'-')&&/^\d{1,5}-\d{1,5}$/.test(record.tc.slice(tc.length+1));
+            if ((record.tc !== tc && !esencial) || seen.has(record.url)) continue;
             seen.add(record.url); matches.push({deal, record});
           } catch { /* Ignore records that cannot be verified. */ }
         }

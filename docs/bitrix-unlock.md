@@ -29,3 +29,7 @@ El botón **Prueba sin TC** de MAIN usa la sesión del asesor en Bitrix, no el w
 ### Prueba controlada con TC
 
 El menú **Prueba con TC** exige una negociación de prueba exacta y una imagen ficticia. `BITRIX_UNLOCK_QA_DEAL` se configura solo en el servidor, con `tc`, `dealId`, `companyId`, `dealTitle` y `companyTitle` confirmados en Bitrix; no se guarda en el repositorio. Usa la activación de QA, un registro de idempotencia separado de la prueba sin TC y vincula la negociación y la compañía en la tarea. La etapa permitida es **Finalizadas Solicitud**. No prueba la clasificación de Cartera ni habilita el flujo real.
+
+El buscador de desbloqueos acepta el código base de Esencial y ofrece las coincidencias de dos sufijos numéricos. La confirmación y la escritura conservan el valor completo de Bitrix. Si la respuesta del CRM queda truncada, se solicita un código más específico.
+
+En la prueba con TC y en producción, `BITRIX_UNLOCK_TASK_FIELDS` también incluye `phone.field` (Gestión SAC). La prueba registra «PRUEBA INTERNA», no teléfonos. En producción se toma un único celular válido de la compañía verificada; si no existe o hay varios, no se elige uno. `BITRIX_UNLOCK_RESPONSIBLE_ID` aplica a ambas modalidades con TC; el autor es independiente. La prueba con TC exige una sola activación QA y `BITRIX_UNLOCK_QA_CREATOR_ID`. Para producción, `BITRIX_UNLOCK_LIVE_ACTORS` debe asociar cada referencia permitida al ID Bitrix del asesor verificado; no se admite un autor enviado por el cliente ni se usa al dueño del webhook como reemplazo.

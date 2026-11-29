@@ -5,7 +5,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { parseHTML } = require('linkedom');
 
-for (const multiple of [false, true, 'demo', 'direct', 'qa-deal']) test('Create task without writes, ' + (multiple === 'demo' ? 'local fixture without TC, CRM or routing' : multiple === true ? 'explicit selection for two exact deals' : multiple === 'direct' ? 'explicit create and persistent link' : 'automatic fill from one exact deal'), async () => {
+for (const multiple of [false, true, 'demo', 'direct', 'qa-deal', 'esencial']) test('Create task without writes, ' + (multiple === 'demo' ? 'local fixture without TC, CRM or routing' : multiple === true ? 'explicit selection for two exact deals' : multiple === 'direct' ? 'explicit create and persistent link' : 'automatic fill from one exact deal'), async () => {
   const {document, window, Event} = parseHTML('<html><body><div class="ikono-translator-panel"><button data-action="templates">Plantillas</button></div></body></html>');
   const roots = new WeakMap();
   const attach = window.Element.prototype.attachShadow;
@@ -20,12 +20,12 @@ for (const multiple of [false, true, 'demo', 'direct', 'qa-deal']) test('Create 
     return e;
   };
   const messages = [];
-  const deal={tc:'12345-C',id:'42',url:'https://onoff.bitrix24.es/crm/deal/details/42/',client:'Titular ficticio',title:'Negociación ficticia',company:{status:'available',id:'66',name:'Titular ficticio',identification:'900.000.001-0'}};
+  const deal={...(multiple==='esencial'?{originalTc:'20038-1-1'}:{}),tc:'12345-C',id:'42',url:'https://onoff.bitrix24.es/crm/deal/details/42/',client:'Titular ficticio',title:'Negociación ficticia',company:{status:'available',id:'66',name:'Titular ficticio',identification:'900.000.001-0'}};
   const chrome = {
     storage:{local:{get:async()=>({})}},
     runtime:{sendMessage: async msg=>{
       messages.push(msg);
-      return msg.action==='tc'?{ok:true,deals:[{...deal,tc:"12345"},deal,deal,...(multiple === true ? [{...deal,id:"77",title:"Otra negociación",url:"https://onoff.bitrix24.es/crm/deal/details/77/"}] : [])]}:{ok:true,open:[],closed:[]};
+      return msg.action==='unlockTc'?{ok:true,deals:[{...deal,tc:"12345"},deal,deal,...(multiple === true ? [{...deal,id:"77",title:"Otra negociación",url:"https://onoff.bitrix24.es/crm/deal/details/77/"}] : [])]}:{ok:true,open:[],closed:[]};
     }}
   };
   const copies=[];
@@ -85,7 +85,7 @@ for (const multiple of [false, true, 'demo', 'direct', 'qa-deal']) test('Create 
   assert.equal(search.hidden,true);
   menuUI.querySelector(multiple==='qa-deal'?'[data-test-deal]':'[data-kind]').onclick();
   assert.equal(search.hidden,false);
-  search.querySelector('input').value='TC12345-C';
+  search.querySelector('input').value=multiple==='esencial'?'20038':'TC12345-C';
   search.dispatchEvent(new Event('submit'));
   await new Promise(setImmediate);
   if (multiple === true) {
@@ -94,7 +94,7 @@ for (const multiple of [false, true, 'demo', 'direct', 'qa-deal']) test('Create 
     assert.match(choices[0].textContent,/Negociación ficticia/);
     choices[0].onclick();
   }
-  assert.match(menuUI.querySelector('[data-confirm-details]').textContent,/TC12345-C/);
+  assert.match(menuUI.querySelector('[data-confirm-details]').textContent,multiple==='esencial'?/TC20038-1-1/:/TC12345-C/);
   assert.equal(document.querySelector('dialog'),menu);
   assert.equal(writes.length,0);
   menuUI.querySelector('[data-confirm-yes]').onclick();
@@ -139,7 +139,7 @@ for (const multiple of [false, true, 'demo', 'direct', 'qa-deal']) test('Create 
   await new Promise(setImmediate);
   form.dispatchEvent(new Event('submit'));
   await new Promise(setImmediate);
-  assert.match(form.querySelector('pre').textContent,/TC12345-C - DESBLOQUEO DE MÓDULOS/);
+  assert.match(form.querySelector('pre').textContent,multiple==='esencial'?/TC20038-1-1 - DESBLOQUEO DE MÓDULOS/:/TC12345-C - DESBLOQUEO DE MÓDULOS/);
   if (multiple === 'direct') {
     assert.equal(form.querySelector('[data-direct]').hidden,false);
     assert.equal(writes.length,0);
@@ -174,7 +174,7 @@ for (const multiple of [false, true, 'demo', 'direct', 'qa-deal']) test('Create 
   assert.equal(form.querySelector('[data-proof-preview]').hidden,true);
   form.dispatchEvent(new Event('submit'));
   assert.equal(form.querySelector('[data-direct]').hidden,true);
-  assert.ok(messages.every(x=>x.type==='ONOFF_LOOKUP_AFACTURAR'||['tc','tasks'].includes(x.action)));
+  assert.ok(messages.every(x=>x.type==='ONOFF_LOOKUP_AFACTURAR'||['unlockTc','tasks'].includes(x.action)));
   form.querySelector('[data-close]').dispatchEvent(new Event('click'));
   assert.equal(document.querySelector('dialog'),null);
 });

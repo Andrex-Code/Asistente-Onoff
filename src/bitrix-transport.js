@@ -3,7 +3,7 @@ const BITRIX_PRODUCTION_ORIGIN = 'https://asistente-onoff.vercel.app';
 let bitrixReadConfig;
 async function bitrixReadHeaders(origin, action) {
   const headers = { 'Content-Type': 'application/json' };
-  if (origin !== BITRIX_PRODUCTION_ORIGIN || !['tc', 'task'].includes(action)) return headers;
+  if (origin !== BITRIX_PRODUCTION_ORIGIN || !['tc', 'task', 'unlockTc'].includes(action)) return headers;
   const saved = await chrome.storage.local?.get('onoffBitrixReadToken');
   const token = saved?.onoffBitrixReadToken;
   if (typeof token === 'string' && /^onoff1\.[a-f0-9]{64}\.[\w-]{43}$/.test(token)) {
@@ -22,6 +22,7 @@ async function bitrixReadHeaders(origin, action) {
 
 const BITRIX_ROUTES = Object.freeze({
   tc: ['search-deal', 'tc'],
+  unlockTc: ['search-deal', 'tc'],
   identification: ['search-company', 'identification'],
   task: ['search-task', 'taskId'],
   tasks: ['search-client-tasks', 'tc']
@@ -68,7 +69,7 @@ async function requestBitrix(action, value) {
   try {
     response = await fetch(`${url.origin}/api/bitrix/${endpoint}`, {
       method: 'POST', headers: await bitrixReadHeaders(url.origin, action),
-      body: JSON.stringify({ [field]: text }), signal: AbortSignal.timeout(55000),
+      body: JSON.stringify({ [field]: text, ...(action==='unlockTc'?{action:'lookup-unlock-tc'}:{}) }), signal: AbortSignal.timeout(55000),
       credentials: 'omit', redirect: 'error'
     });
     data = await response.json().catch(() => null);

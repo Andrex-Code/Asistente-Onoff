@@ -4,10 +4,11 @@ const {runUnlock}=require('../lib/bitrix-unlock-service');
 const {createHandler}=require('../lib/bitrix-unlock-handler');
 const ref='1'.repeat(64);
 const mapping=Object.fromEntries(['tc','product','priority','category','detail'].map(k=>[k,{field:'UF_CUSTOM_'+k.toUpperCase(),value:'verified '+k}]));
+mapping.phone={field:'UF_AUTO_12345'};
 function fixture({failAdd=false, wrongFile=false}={}){
   let record,task;
   const methods=[];
-  const data={reference:ref,responsible:'8',folder:'33',tcField:'UF_CRM_TC',identityField:'UF_CRM_NIT',mapping,
+  const data={reference:ref,creator:'9',responsible:'8',folder:'33',tcField:'UF_CRM_TC',identityField:'UF_CRM_NIT',mapping,
     journal:{read:async()=>record,claim:async(_,value)=>{if(record)return false;record=value;return true;},save:async(_,value)=>{record=value;}},
     bitrix:async(method,p)=>{
       methods.push(method);
@@ -46,6 +47,8 @@ test('real write verifies both CRM links, customs, destination, and deduplicates
   assert.equal(a.stage,'Escalado Cartera');
   assert.deepEqual(f.task().UF_CRM_TASK,['D_99','CO_88']);
   assert.equal(f.task().UF_CUSTOM_TC,'12345-C');
+  assert.equal(f.task().CREATED_BY,'9');
+  assert.equal(f.task().RESPONSIBLE_ID,'8');
   assert.equal(f.methods.filter(m=>m==='tasks.task.add').length,1);
 });
 test('ambiguous save is recovered by exact XML ID and never sent twice',async()=>{
@@ -139,6 +142,10 @@ test('QA with a TC verifies the sole configured CRM fixture and saves only to Fi
   assert.equal(saved.stage,'Finalizadas Solicitud');
   assert.deepEqual(f.task().UF_CRM_TASK,['D_99','CO_88']);
   assert.equal(f.task().STAGE_ID,'51');
+  assert.equal(f.task().CREATED_BY,'9');
+  assert.equal(f.task().RESPONSIBLE_ID,'8');
+  assert.equal(f.task().UF_CUSTOM_TC,'12345-C');
+  assert.equal(f.task().UF_AUTO_12345,'PRUEBA INTERNA');
   assert.match(f.task().TITLE,/^\[PRUEBA INTERNA\]/);
   assert.match(f.task().DESCRIPTION,/No escalar a Cartera ni desbloquear/);
   assert.deepEqual(saved,await runUnlock({...args,check:true}));

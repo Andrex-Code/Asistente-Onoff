@@ -85,3 +85,16 @@ test('Esencial suffix -1-1 resolves the base TC while preserving the actual deal
 });
 
 test('Esencial canonical result retains original TC and excludes other terminals',async()=>{const h=backend('api/bitrix/search-deal.js',url=>url.includes('crm.deal.list')?[{ID:'34592',COMPANY_ID:'42',[field]:'20107-1-1'},{ID:'wrong',[field]:'20107-3'}]:[]);let payload;const res={setHeader(){},status(){return this;},json(v){payload=v;}};await h.context.module.exports({method:'POST',body:{tc:'20107'}},res);assert.equal(payload.deals.length,1);assert.equal(payload.deals[0].id,'34592');assert.equal(payload.deals[0].tc,'20107');assert.equal(payload.deals[0].originalTc,'20107-1-1');assert.equal(payload.deals[0].matchType,'exact');for(const suffix of ['-1','-3','-R'])assert.equal(exactTcRecords([{[field]:'20107'+suffix}],field,'20107').length,0);});
+
+test('Unlock lookup accepts Esencial base TC, disambiguates terminals, and keeps exact suffixes',async()=>{
+  const records=['20038','20038-1-1','20038-1-2','20038-C','120038','200380-1-1','20038-1'].map((tc,i)=>({ID:String(i+1),[field]:tc}));
+  const h=backend('api/bitrix/search-deal.js',url=>url.includes('crm.deal.list')?records:[]);
+  let payload;
+  const res={setHeader(){},status(){return this;},json(v){payload=v;}};
+  const query=tc=>h.context.module.exports({method:'POST',body:{action:'lookup-unlock-tc',tc}},res);
+  await query('20038');
+  assert.deepEqual(Array.from(payload.deals,x=>x.originalTc),['20038','20038-1-1','20038-1-2']);
+  assert.equal(h.calls[0].body.get(`filter[%${field}]`),'20038');
+  await query('20038-1-2');
+  assert.deepEqual(Array.from(payload.deals,x=>x.originalTc),['20038-1-2']);
+});

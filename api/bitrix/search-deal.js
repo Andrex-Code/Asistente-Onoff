@@ -1,5 +1,5 @@
 const { lookupAfacturar } = require('../../lib/afacturar-store');
-const { exactTcRecords, normalizeTc } = require('../../lib/bitrix-tc');
+const { exactTcRecords, normalizeTc, fullTc, unlockTcMatches } = require('../../lib/bitrix-tc');
 const { normalizeCompany, loadPlans } = require('../../lib/bitrix-deal-details');
 const DEFAULT_TC_FIELD = 'UF_CRM_1642606760058';
 const MAX_RESULTS = 10;
@@ -34,7 +34,8 @@ module.exports = async function handler(req, res) {
       return res.status(200).json({ok:true,...result});
     }
 
-    const tc = parseTc(req.body?.tc);
+    const unlock = req.body?.action === 'lookup-unlock-tc';
+    const tc = (unlock ? fullTc : parseTc)(req.body?.tc);
     if (!tc) {
       return res.status(400).json({
         ok: false,
@@ -42,7 +43,8 @@ module.exports = async function handler(req, res) {
       });
     }
 
-    const rawItems = await findDeals(webhookUrl, tcField, tc);
+    const rawItems = unlock?await findUnlockDeals(webhookUrl,tcField,tc):await findDeals(webhookUrl, tcField, tc);
+    if(unlock&&rawItems.length>MAX_RESULTS) return res.status(200).json({ok:true,tc,refine:true,count:0,deals:[]});
     if (!rawItems.length) {
       return res.status(200).json({ ok: true, tc, count: 0, deals: [] });
     }
@@ -77,6 +79,34 @@ module.exports = async function handler(req, res) {
     return res.status(status).json({ ok: false, error: message });
   }
 };
+
+async function findUnlockDeals(webhookUrl, tcField, tc) {
+  const pull=async(method,filter)=>{
+    const query={[`filter[${filter}${tcField}]`]:tc, 'select[]':['*',tcField], start:0};
+    const response=await callBitrix(webhookUrl,method,method==='crm.item.list'?{entityTypeId:2,useOriginalUfNames:'Y',...query}:query);
+    return (Array.isArray(response)?response:response?.items||[]).map(unwrapRecord);
+  };
+  const candidates=async filter=>{
+    try{return await pull('crm.deal.list',filter);}catch{return await pull('crm.item.list',filter);}
+  };
+  const match=rows=>{
+    const seen=new Set();
+    return rows.filter(row=>{
+      const id=String(pick(row,'ID','id')||'');
+      const stored=readCustomField(row,tcField);
+      if(!/^\d+$/.test(id)||seen.has(id)||!(Array.isArray(stored)?stored:[stored]).some(v=>unlockTcMatches(v,tc)))return false;
+      seen.add(id);
+      return true;
+    });
+  };
+  if(!/^2\d{4}$/.test(tc)){
+    const hits=match(await candidates('='));
+    if(hits.length)return hits;
+  }
+  const rows=await candidates('%');
+  // A full Bitrix page may conceal another matching record: avoid a partial result.
+  return rows.length>=50 ? Array(MAX_RESULTS+1).fill(null) : match(rows);
+}
 
 async function findDeals(webhookUrl, tcField, tc) {
   const exact = await findExactDeals(webhookUrl, tcField, tc);
