@@ -2,6 +2,9 @@
   'use strict';
   const PORTAL = 'https://onoff.bitrix24.es';
   const HOSTS = new Set([PORTAL, 'https://onoff.a.ikono.im', 'https://onoff.s.ikono.im']);
+  const MANUAL_CHANNELS = Object.freeze({call:'Llamada', email:'Correo', internal:'Gestión interna'});
+  const manualChannel = source => Object.hasOwn(MANUAL_CHANNELS, source) ? MANUAL_CHANNELS[source] : '';
+  const isIkono = () => location.origin !== PORTAL && HOSTS.has(location.origin);
   const GROUP_TASK_PATH = '/workgroups/group/53/tasks/';
   const MAX_BYTES = 3 * 1024 * 1024;
   const signatureTypes = {
@@ -99,8 +102,8 @@
   const theme = `
     :host { font:calc(14px * var(--on-scale,1))/1.5 system-ui,sans-serif; color:var(--on-text,#16352b); }
     h2,p,pre { margin:0; } h2 { font-size:1.25em; letter-spacing:-.015em; }
-    input,textarea,button { font:inherit; padding:.5rem .7rem; min-height:2.5rem; box-sizing:border-box; color:var(--on-text,#16352b); background:var(--on-surface,#fff); border:1px solid var(--on-control,#789c8c); border-radius:9px; }
-    button:not(:disabled) {cursor:pointer;} button:focus-visible,input:focus-visible,textarea:focus-visible {outline:2px solid var(--on-focus,#195b47);outline-offset:2px;}
+    input,textarea,select,button { font:inherit; padding:.5rem .7rem; min-height:2.5rem; box-sizing:border-box; color:var(--on-text,#16352b); background:var(--on-surface,#fff); border:1px solid var(--on-control,#789c8c); border-radius:9px; }
+    button:not(:disabled) {cursor:pointer;} button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible {outline:2px solid var(--on-focus,#195b47);outline-offset:2px;}
     [data-primary] {background:var(--on-accent,#195b47);color:var(--on-accent-text,#fff);border-color:var(--on-accent,#195b47);font-weight:700;}
     [data-primary]:hover:not(:disabled) {background:var(--on-accent-hover,#124b39);}
     small,[role=status],input::placeholder,textarea::placeholder {color:var(--on-muted,#396050);opacity:1;}
@@ -127,14 +130,14 @@
     return chrome.runtime.sendMessage({type:'ONOFF_BITRIX_UNLOCK_WRITE',request});
   }
 
-  async function writeUnlock({record,deal,proof,contactPhone,check=false}) {
+  async function writeUnlock({record,deal,proof,contactPhone,source,check=false}) {
     const companyId=String(deal?.company?.id??'');
     if(!/^[1-9][0-9]{0,14}$/.test(companyId)) return {ok:false,saved:false,error:'Falta confirmar la compañía en Bitrix.'};
     const bytes=new Uint8Array(await proof.arrayBuffer());
     let binary='';
     for(let offset=0;offset<bytes.length;offset+=8192) binary+=String.fromCharCode(...bytes.subarray(offset,offset+8192));
     const customer={tc:record.tc,dealId:new URL(record.url).pathname.split('/')[4],companyId,name:record.name,document:record.document};
-    return sendUnlock({mode:'live',...customer,contactPhone,proof:{mime:proof.type,base64:btoa(binary)},confirmed:!check,check});
+    return sendUnlock({mode:'live',...customer,...(source === undefined ? {contactPhone} : {source}),proof:{mime:proof.type,base64:btoa(binary)},confirmed:!check,check});
   }
 
   function mountLauncher(panel, query, createTask=writeUnlock) {
@@ -149,12 +152,12 @@
     else panel.insertBefore(open, panel.querySelector('[data-subview]') || null);
     open.addEventListener('click', event => {
       event.preventDefault(); event.stopPropagation();
-      if (document.querySelector('dialog.onoff-create-task-open')) return;
+      if (document.querySelector('dialog.onoff-create-task-open[open]')) return;
       showTaskTypes(open, query, '', createTask, ikonoContact());
     });
   }
 
-  function showTaskTypes(open, query, previousTc = '', createTask, contact = null) {
+  function showTaskTypes(open, query, previousTc = '', createTask, contact = null, manual = false, previousSource = '') {
     const dialog = prepareDialog('Crear tarea', open);
     dialog.classList.add('onoff-create-task-open');
     const surface = document.createElement('div');
@@ -166,6 +169,8 @@
         form,label,ul {display:grid;gap:.5rem;} ul {list-style:none;margin:0;padding:0;}
         .card {display:grid;gap:.25rem;width:100%;text-align:left;padding:.85rem 1rem;background:var(--on-raised,#f4f7f6);}
         small,p {line-height:1.5;}
+        .manual-footer {display:flex;justify-content:flex-end;}
+        .manual-plus {width:2.75rem; min-height:2.75rem; font-size:1.35rem; line-height:1; border-radius:12px;}
       </style>
       <main>
         <div class="head"><h2>Crear tarea</h2><button type="button" data-close>Cerrar</button></div>
@@ -181,8 +186,12 @@
           <p data-confirm-details></p>
           <div class="row"><button type="button" data-confirm-yes data-primary>Sí, confirmar TC</button><button type="button" data-confirm-no>Corregir TC</button></div>
         </section>
+        <div class="manual-footer" ${isIkono() ? '' : 'hidden'}>
+          <button type="button" class="manual-plus" data-manual aria-label="Crear sin chat de iKono" title="Crear sin chat de iKono">+</button>
+        </div>
       </main>`;
     const kind = root.querySelector('[data-kind]');
+    const plus = root.querySelector('[data-manual]');
     const form = root.querySelector('form');
     const field = form.querySelector('input');
     const submit = form.querySelector('button');
@@ -198,24 +207,35 @@
     root.querySelector('[data-confirm-no]').onclick = () => { resetConfirmation(); field.focus(); field.select?.(); };
     let revision = 0;
     function selectKind() {
-      if (!contact) {
-        status.textContent = 'Abre el chat del contacto en iKono para crear la tarea.';
+      if (!manual && !contact) {
+        status.textContent = isIkono() ? 'Abre un chat o pulsa + para crear la tarea sin chat.' : 'Abre iKono para crear la tarea.';
         return;
       }
       form.hidden = false;
       kind.hidden = true;
-      root.querySelector('h2').textContent = 'Desbloqueo de módulos';
+      plus.hidden = true;
+      root.querySelector('h2').textContent = manual ? 'Desbloqueo de módulos · Sin chat' : 'Desbloqueo de módulos';
       root.querySelector('[data-step]').textContent = '1 de 2 · Confirma la negociación de la atención.';
       dialog.setAttribute('aria-label','Confirmar negociación');
-      if (!field.value && contact.candidates.length === 1) {
+      if (!manual && !field.value && contact.candidates.length === 1) {
         field.value = 'TC' + contact.candidates[0];
         form.dispatchEvent(new Event('submit',{cancelable:true}));
-      } else if (!field.value && contact.candidates.length > 1) {
+      } else if (!manual && !field.value && contact.candidates.length > 1) {
         status.textContent = 'Hay varias TC en el nombre del chat: ' + contact.candidates.map(tc=>'TC'+tc).join(', ') + '. Ingresa la que corresponda.';
       }
       field.focus();
     }
     kind.onclick = selectKind;
+    plus.onclick = () => {
+      if (!isIkono() || manual || !dialog.open) return;
+      manual = true;
+      contact = null;
+      previousSource = '';
+      revision++;
+      field.value = '';
+      form.dispatchEvent(new Event('input'));
+      selectKind();
+    };
     form.addEventListener('input', () => { revision++; list.replaceChildren(); resetConfirmation(); status.textContent=''; submit.disabled=false; });
     form.addEventListener('submit', async event => {
       event.preventDefault();
@@ -250,7 +270,7 @@
           confirmYes.onclick = () => {
             if (version !== revision || !dialog.open) return;
             dialog.close();
-            showDraft(open, deal, () => showTaskTypes(open, query, tc, createTask, contact), createTask, contact);
+            showDraft(open, deal, source => showTaskTypes(open, query, tc, createTask, contact, manual, source), createTask, contact, manual, previousSource);
           };
           confirmYes.focus();
         };
@@ -271,9 +291,10 @@
     dialog.addEventListener('close', () => {revision++;}, {once:true});
     document.body.append(dialog); dialog.showModal();
     if (previousTc) { field.value = 'TC'+previousTc; selectKind(); }
+    else if (manual) selectKind();
   }
 
-  function showDraft(open, deal, back, createTask, contact=null) {
+  function showDraft(open, deal, back, createTask, contact=null, manual=false, previousSource='') {
     const record = fromDeal(deal);
     const dialog = prepareDialog('Desbloqueo de módulos',open);
     dialog.classList.add('onoff-create-task-open');
@@ -308,6 +329,12 @@
           <p data-client></p>
           <p data-document></p>
           <p data-gestion hidden></p>
+          ${manual ? `<label><span class="draft-label">Origen de la solicitud (obligatorio)</span>
+            <select name="source" required aria-label="Origen de la solicitud">
+              <option value="">Selecciona el origen</option>
+              <option value="call">Llamada</option><option value="email">Correo</option><option value="internal">Gestión interna</option>
+            </select>
+          </label>` : ''}
           <div data-proof-chooser>
           <label><span class="draft-label">Subir comprobante de pago</span><input name="proof" type="file" accept="application/pdf,image/jpeg,image/png,image/webp"></label>
           <label><span class="draft-label">O pega la imagen del comprobante</span>
@@ -338,7 +365,8 @@
       root.querySelector('[data-client]').textContent = 'Titular: ' + (record.name || 'No disponible');
       root.querySelector('[data-document]').textContent = 'Documento: ' + (record.document || 'No disponible');
       const gestion = root.querySelector('[data-gestion]');
-      gestion.hidden = false;
+      gestion.hidden = manual;
+      if (fields.source && manualChannel(previousSource)) fields.source.value = previousSource;
       gestion.textContent = contact?.phone ? 'Gestión SAC: iKono ' + contact.phone : 'Gestión SAC: iKono (el chat no muestra un celular único)';
       let values;
       try { values = draft(record, record.name, record.document, ''); }
@@ -361,7 +389,8 @@
       const clear = root.querySelector('[data-clear-proof]');
       const send = async (checking) => {
         if (!dialog.open || !directReady || !selectedProof || submitting || (!checking && outcomeUncertain)) return;
-        if (!checking) {
+        if (manual && !manualChannel(fields.source?.value)) return;
+        if (!checking && !manual) {
           const current = ikonoContact();
           if (!contact || !current || current.room !== contact.room || current.title !== contact.title || current.phone !== contact.phone) {
             status.textContent = 'No se pudo confirmar el mismo contacto. Abre su chat en iKono e inicia de nuevo.';
@@ -369,11 +398,11 @@
           }
         }
         submitting = true;
-        for (const el of [create,check,fields.proof,fields.pasteProof,goBack,close,clear]) el.disabled = true;
+        for (const el of [create,check,fields.proof,fields.pasteProof,fields.source,goBack,close,clear].filter(Boolean)) el.disabled = true;
         status.textContent = checking ? 'Consultando el radicado en Bitrix…' : 'Creando la tarea en Bitrix…';
         try {
           form.setAttribute('aria-busy','true');
-          const result = await createTask({record,deal,draft:values,proof:selectedProof,check:checking,contactPhone:contact?.phone});
+          const result = await createTask({record,deal,draft:previewDraft(),proof:selectedProof,check:checking,...(manual ? {source:fields.source.value} : {contactPhone:contact?.phone})});
           const id=confirmedTaskId(result);
           if (!id) {
             outcomeUncertain = outcomeUncertain || result?.saved !== false;
@@ -390,7 +419,7 @@
           form.removeAttribute('aria-busy');
           check.hidden = !outcomeUncertain;
           check.disabled = false;
-          for (const el of [fields.proof,fields.pasteProof,goBack,clear,create]) el.disabled = outcomeUncertain;
+          for (const el of [fields.proof,fields.pasteProof,fields.source,goBack,clear,create].filter(Boolean)) el.disabled = outcomeUncertain;
           close.disabled=false;
         }
       };
@@ -433,6 +462,28 @@
         output.hidden = true;
         output.textContent = '';
       };
+      const previewDraft = () => {
+        const channel = manual ? manualChannel(fields.source.value) : '';
+        return channel ? {...values, description:values.description.replace("El cliente reporta que realizó el pago y solicita el desbloqueo de la plataforma. Se adjunta el comprobante de pago.", 'Se solicita el desbloqueo de módulos. Se adjunta el comprobante de pago.') + '\n\nOrigen de la solicitud: ' + channel + '.'} : values;
+      };
+      const updatePreview = () => {
+        if (!selectedProof || !values || submitting || outcomeUncertain) return;
+        const channel = manual ? manualChannel(fields.source.value) : '';
+        gestion.hidden = manual && !channel;
+        if (manual && channel) gestion.textContent = 'Gestión SAC: ' + channel;
+        if (manual && !channel) {
+          resetDraft();
+          status.textContent = 'Selecciona el origen para continuar.';
+          return;
+        }
+        const view = previewDraft();
+        status.textContent = 'Revisa los datos y confirma la creación en Bitrix.';
+        output.textContent = view.title + '\n\n' + view.description;
+        output.hidden = false;
+        directReady = true;
+        create.disabled = false;
+      };
+      fields.source?.addEventListener('change', updatePreview);
       const setProof = async (file, source) => {
         const current = ++revision;
         resetDraft();
@@ -455,11 +506,7 @@
           proofName.textContent = source === 'clipboard' ? 'Imagen pegada' : 'Archivo: ' + clean(file.name, 120);
           proofState.hidden = false;
           proofChooser.hidden = true;
-          status.textContent = 'Revisa los datos y confirma la creación en Bitrix.';
-          output.textContent = values.title + '\n\n' + values.description;
-          output.hidden = false;
-          directReady = true;
-          create.disabled=false;
+          updatePreview();
         } catch (error) {
           if (current === revision && dialog.open) {
             fields.proof.value = '';
@@ -488,7 +535,7 @@
       };
       form.addEventListener('submit', event=>event.preventDefault());
       root.querySelector('[data-close]').addEventListener('click', () => dialog.close());
-      root.querySelector('[data-back]').onclick = () => { dialog.close(); back(); };
+      root.querySelector('[data-back]').onclick = () => { const source=fields.source?.value; dialog.close(); back(source); };
       dialog.addEventListener('close', () => { revision++; selectedProof = null; fields.proof.value = ''; clearPreview(); }, {once:true});
       document.body.append(dialog);
       dialog.showModal();

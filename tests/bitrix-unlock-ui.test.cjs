@@ -163,3 +163,70 @@ test('a result requires a valid ID, the attachment and the CRM links', () => {
   assert.equal(confirmedTaskId({...verified, taskId:'1/../../'}),null);
   assert.equal(confirmedTaskId({...verified, ok:false}),null);
 });
+
+for(const withChat of [false,true]) test('manual + flow, '+(withChat?'ignores an unrelated chat':'works without a chat'),async()=>{
+  const {document,window,Event}=parseHTML('<html><body>'+(withChat?'<div class="mx_RoomHeader"><h1 class="mx_RoomHeader_name">TC9999 Contacto distinto (573990000001)</h1></div>':'')+'<div id="panel"></div></body></html>');
+  const roots=new WeakMap();
+  const attach=window.Element.prototype.attachShadow;
+  window.Element.prototype.attachShadow=function(options){const root=attach.call(this,options);roots.set(this,root);return root;};
+  const start=document.createElement.bind(document);
+  document.createElement=function(name){
+    const e=start(name);
+    if(name==='dialog'){
+      e.showModal=()=>{e.open=true;};
+      e.close=()=>{e.open=false;e.dispatchEvent(new Event('close'));};
+    }
+    return e;
+  };
+  const location={origin:'https://onoff.a.ikono.im',hash:withChat?'#/room/unrelated':''};
+  const context=vm.createContext({document,window,Event,URL,btoa,location});
+  vm.runInContext(fs.readFileSync(path.join(__dirname,'../src/bitrix-unlock.js'),'utf8'),context);
+  const reads=[],writes=[];
+  const deal={tc:'12345-C',id:'42',url:'https://onoff.bitrix24.es/crm/deal/details/42/',title:'Negociación ficticia',company:{status:'available',id:'66',name:'Titular ficticio',identification:'900.000.001-0'}};
+  context.onoffUnlockPreview.mountLauncher(document.querySelector('#panel'),async(action,tc)=>{
+    reads.push({action,tc});return {deals:[deal]};
+  },async request=>{
+    writes.push(request);
+    return {ok:true,taskId:'99902',attachmentVerified:true,crmVerified:true,stage:'Escalado Cartera'};
+  });
+  document.querySelector('[data-action="create-task"]').dispatchEvent(new Event('click'));
+  const menu=roots.get(document.querySelector('dialog').firstElementChild);
+  if(!withChat){
+    menu.querySelector('[data-kind]').onclick();
+    assert.match(menu.querySelector('[role=status]').textContent,/sin chat/);
+  }
+  const plus=menu.querySelector('[data-manual]');
+  assert.equal(plus.textContent,'+');
+  assert.equal(plus.getAttribute('aria-label'),'Crear sin chat de iKono');
+  plus.onclick();
+  assert.equal(menu.querySelector('input').value,'');
+  assert.equal(reads.length,0);
+  menu.querySelector('input').value='TC12345-C';
+  menu.querySelector('form').dispatchEvent(new Event('submit'));
+  await new Promise(setImmediate);
+  assert.deepEqual(reads,[{action:'unlockTc',tc:'12345-C'}]);
+  assert.match(menu.querySelector('[data-confirm-details]').textContent,/TC12345-C/);
+  assert.equal(writes.length,0);
+  menu.querySelector('[data-confirm-yes]').onclick();
+  const ui=roots.get(document.querySelector('dialog').firstElementChild);
+  const source=ui.querySelector('[name=source]'), proof=ui.querySelector('[name=proof]'), create=ui.querySelector('[data-confirm-create]');
+  assert.equal(create.disabled,true);
+  Object.defineProperty(proof,'files',{value:[new File(['%PDF-1.7'],'fixture.pdf',{type:'application/pdf'})]});
+  proof.dispatchEvent(new Event('change'));
+  await new Promise(setImmediate);
+  assert.equal(create.disabled,true);
+  assert.match(ui.querySelector('[data-status]').textContent,/Selecciona el origen/);
+  source.querySelector('[value=call]').selected=true;
+  source.dispatchEvent(new Event('change'));
+  assert.equal(create.disabled,false);
+  assert.match(ui.querySelector('pre').textContent,/Origen de la solicitud: Llamada/);
+  assert.equal(ui.querySelector('[data-gestion]').textContent,'Gestión SAC: Llamada');
+  assert.equal(writes.length,0);
+  location.hash='#/room/different';
+  await create.onclick();
+  assert.equal(writes.length,1);
+  assert.equal(writes[0].source,'call');
+  assert.ok(!Object.hasOwn(writes[0],'contactPhone'));
+  assert.equal(writes[0].record.tc,'12345-C');
+  assert.ok(document.querySelector('.onoff-task-result-stack'));
+});
