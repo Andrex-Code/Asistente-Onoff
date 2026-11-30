@@ -5,7 +5,7 @@
   const MARGIN = 8;
   const GAP = 10;
 
-  const TEMPLATES = [
+  const TIENDAS_TEMPLATES = [
     ['TCXXXX - ESCALAMIENTO INFRAESTRUCTURA (REPORTE DE INCIDENTES)', 'https://onoff.bitrix24.es/company/personal/user/2315788/tasks/templates/template/view/383/'],
     ['TCXXXX- PRIMER CONTACTO', 'https://onoff.bitrix24.es/company/personal/user/2315788/tasks/templates/template/view/477/'],
     ['TCXXXX - S SOLICITUD DE RECAPACITACIÓN (CIUDAD OBLIGATORIA)', 'https://onoff.bitrix24.es/company/personal/user/2315788/tasks/templates/template/view/513/'],
@@ -26,10 +26,20 @@
     ['TCXXXX - C FACTURACION', 'https://onoff.bitrix24.es/company/personal/user/2315788/tasks/templates/template/view/798/']
   ];
 
+  const TEMPLATE_GROUPS = [
+    { id: 'tiendason', label: 'TiendasON', templates: TIENDAS_TEMPLATES },
+    { id: 'trycontroller', label: 'TryController', templates: [
+      ['TCXXXX - ESCALAMIENTO INFRAESTRUCTURA (REPORTE DE INCIDENTES)', 'https://onoff.bitrix24.es/company/personal/user/5731/tasks/task/edit/0/?id=599gs12k'],
+      ['TCXXXX - Solicitud de capacitación TryController', 'https://onoff.bitrix24.es/company/personal/user/5731/tasks/task/edit/0/?id=3uajpku6'],
+      ['TCXXX - Desbloqueo de unidades', 'https://onoff.bitrix24.es/company/personal/user/5731/tasks/task/edit/0/?id=t96ho72f']
+    ] }
+  ];
+
   let panel;
   let panelObserver;
   let templatesWindow;
   let list;
+  let activeGroup = TEMPLATE_GROUPS[0];
   let dragState;
   let isOpen = false;
   let userPlaced = false;
@@ -112,7 +122,7 @@
       <header class="onoff-templates-header" title="Arrastre para mover">
         <div class="onoff-templates-heading">
           <strong>Plantillas Bitrix</strong>
-          <small>${TEMPLATES.length} plantillas disponibles</small>
+          <small data-template-summary></small>
         </div>
         <div class="onoff-templates-window-actions">
           <button type="button" data-min aria-label="Minimizar" title="Minimizar">−</button>
@@ -120,16 +130,44 @@
         </div>
       </header>
       <div class="onoff-templates-content">
+        <div class="onoff-template-groups" role="group" aria-label="Producto">
+          ${TEMPLATE_GROUPS.map(({ id, label }) => `<button type="button" class="onoff-template-group" data-template-group="${id}" aria-pressed="false">${label}</button>`).join('')}
+        </div>
         <input class="onoff-template-search" data-template-search type="search" autocomplete="off" placeholder="Busca una plantilla…" aria-label="Buscar plantillas" />
         <div class="onoff-templates-list" tabindex="0" aria-label="Lista de plantillas"></div>
-        <p class="onoff-template-count" role="status" aria-live="polite">${TEMPLATES.length} plantillas listas para abrir en Bitrix</p>
+        <p class="onoff-template-count" role="status" aria-live="polite"></p>
       </div>
     `;
 
     document.body.appendChild(templatesWindow);
     list = templatesWindow.querySelector('.onoff-templates-list');
 
-    TEMPLATES.forEach(([name, url], index) => {
+    templatesWindow.querySelectorAll('[data-template-group]').forEach(button => {
+      button.addEventListener('click', () => {
+        const group = TEMPLATE_GROUPS.find(item => item.id === button.dataset.templateGroup);
+        if (!group || group === activeGroup) return;
+        activeGroup = group;
+        templatesWindow.querySelector('[data-template-search]').value = '';
+        renderGroup();
+      });
+    });
+    templatesWindow.querySelector('[data-template-search]').addEventListener('input', filterTemplates);
+    renderGroup();
+    templatesWindow.querySelector('[data-close]').addEventListener('click', closeWindow);
+    templatesWindow.querySelector('[data-min]').addEventListener('click', toggleMinimized);
+    templatesWindow.querySelector('.onoff-templates-header').addEventListener('pointerdown', startDrag);
+  }
+
+  function renderGroup() {
+    templatesWindow.querySelectorAll('[data-template-group]').forEach(button => {
+      button.setAttribute('aria-pressed', String(button.dataset.templateGroup === activeGroup.id));
+    });
+    templatesWindow.querySelector('[data-template-summary]').textContent =
+      activeGroup.templates.length + ' plantillas de ' + activeGroup.label;
+    list.replaceChildren();
+    list.scrollTop = 0;
+
+    activeGroup.templates.forEach(([name, url], index) => {
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'onoff-template-item';
@@ -137,21 +175,26 @@
       button.setAttribute('aria-label', name + '. Abrir en Bitrix');
       button.dataset.search = normalize(name);
       const number = document.createElement('span');number.className='onoff-template-index';number.textContent=String(index+1).padStart(2,'0');
-      const label = document.createElement('span');const clean=name.replace(/^TCXXXX\s*-\s*(?:S\s+|I\s+)?/,'').toLocaleLowerCase('es');label.textContent=clean.charAt(0).toUpperCase()+clean.slice(1);
+      const label = document.createElement('span');const clean=name.replace(/^TCX+\s*-\s*(?:S\s+|I\s+)?/,'').toLocaleLowerCase('es');label.textContent=clean.charAt(0).toUpperCase()+clean.slice(1);
       const arrow=document.createElement('span');arrow.className='onoff-template-arrow';arrow.textContent='↗';arrow.setAttribute('aria-hidden','true');
       button.append(number,label,arrow);
       button.addEventListener('click', () => window.open(url, '_blank', 'noopener'));
       list.appendChild(button);
     });
 
-    templatesWindow.querySelector('[data-template-search]').addEventListener('input', event => {
-      const query=normalize(event.target.value);let count=0;
-      list.querySelectorAll('button').forEach(button=>{button.hidden=!button.dataset.search.includes(query);if(!button.hidden)count++;});
-      templatesWindow.querySelector('.onoff-template-count').textContent=count ? count+' plantilla'+(count===1?'':'s')+' disponible'+(count===1?'':'s') : 'No hay coincidencias. Prueba con otra palabra.';
+    filterTemplates();
+  }
+
+  function filterTemplates() {
+    const query = normalize(templatesWindow.querySelector('[data-template-search]').value);
+    let count = 0;
+    list.querySelectorAll('button').forEach(button => {
+      button.hidden = !button.dataset.search.includes(query);
+      if (!button.hidden) count++;
     });
-    templatesWindow.querySelector('[data-close]').addEventListener('click', closeWindow);
-    templatesWindow.querySelector('[data-min]').addEventListener('click', toggleMinimized);
-    templatesWindow.querySelector('.onoff-templates-header').addEventListener('pointerdown', startDrag);
+    templatesWindow.querySelector('.onoff-template-count').textContent = count
+      ? count + ' plantilla' + (count === 1 ? ' disponible' : 's disponibles')
+      : 'No hay coincidencias. Prueba con otra palabra.';
   }
 
   function toggleMinimized(event) {
