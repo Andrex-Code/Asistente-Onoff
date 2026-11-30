@@ -11,6 +11,12 @@ Se crea una tarea del grupo SAC TiendasOn con el título `TC completa - DESBLOQU
 
 Si Bitrix no confirma la tarea, usa **Consultar resultado** en el mismo borrador. Este botón busca el envío existente y no repite la creación. Volver a enviar el mismo archivo para la misma TC no genera otro radicado; otra atención con otro comprobante sí puede generar una nueva tarea.
 
+## Sin chat de iKono
+
+En iKono (también desde el panel general), abre **Crear tarea** y pulsa el **+** de la esquina inferior derecha. Ingresa la TC de forma manual; no se reutiliza el cliente, celular ni TC de la conversación abierta. Confirma la negociación y el titular, selecciona **Llamada**, **Correo** o **Gestión interna**, y adjunta el comprobante. La vista previa muestra el origen. Solo al confirmar se envía a Bitrix: el origen queda en Gestión SAC y en la descripción, sin teléfono de iKono. Conserva las mismas reglas de autorización, vínculo CRM, comprobante y Escalado Cartera.
+
+La protección contra duplicados usa TC, negociación y comprobante también al cambiar de canal. Si ya se radicó por otro canal no se modifica ni se genera otra tarea.
+
 ## Activación de producción
 
 - `BITRIX_UNLOCK_LIVE_ENABLED=true` habilita solo instalaciones autorizadas en `BITRIX_UNLOCK_LIVE_REFS`. `BITRIX_UNLOCK_LIVE_ACTORS` vincula cada referencia válida al ID Bitrix del asesor. No se aceptan IDs de propietario proporcionados por el navegador.

@@ -219,3 +219,35 @@ test('production never escalates a marked internal deal',async()=>{
   await assert.rejects(runUnlock({...f.data,mode:'live',input:live,bitrix}),{status:403});
   assert.ok(!f.methods.includes('tasks.task.add'));
 });
+
+test('manual channels record the actual origin without a client or CRM phone',async()=>{
+  for(const [source,label] of [['call','Llamada'],['email','Correo'],['internal','Gestión interna']]){
+    const f=fixture(), {contactPhone,...rest}=live;
+    const args={...f.data,mode:'live',input:{...rest,source}};
+    await assert.rejects(runUnlock({...args,input:{...args.input,confirmed:false}}),{status:400});
+    assert.ok(!f.methods.includes('tasks.task.add'));
+    const result=await runUnlock(args);
+    assert.equal(result.stage,'Escalado Cartera');
+    assert.equal(f.task().UF_AUTO_12345,label);
+    assert.ok(f.task().DESCRIPTION.includes('Origen de la solicitud: '+label+'.'));
+    assert.ok(!/iKono|3990000001|573990000000/.test(f.task().DESCRIPTION));
+    assert.deepEqual(f.task().UF_CRM_TASK,['D_99','CO_88']);
+    assert.deepEqual(await runUnlock({...args,check:true}),result);
+    assert.equal(f.methods.filter(m=>m==='tasks.task.add').length,1);
+  }
+});
+test('rejects ambiguous or invented origins before using Bitrix',async()=>{
+  const f=fixture(),{contactPhone,...rest}=live;
+  for(const delta of [{source:'whatsapp'},{source:''},{source:'constructor'},{source:null},{source:[]},{source:'call',contactPhone},{source:'call',contactPhone:null}]){
+    await assert.rejects(runUnlock({...f.data,mode:'live',input:{...rest,...delta}}),{status:400});
+  }
+  assert.deepEqual(f.methods,[]);
+});
+test('an existing receipt never creates a second task when moving between manual and chat',async()=>{
+  const f=fixture(),{contactPhone,...rest}=live;
+  await runUnlock({...f.data,mode:'live',input:live});
+  await assert.rejects(runUnlock({...f.data,mode:'live',input:{...rest,source:'call'}}),{status:425});
+  assert.equal(f.task().UF_AUTO_12345,'iKono 573990000000');
+  assert.equal(f.methods.filter(m=>m==='tasks.task.add').length,1);
+  assert.equal(f.methods.filter(m=>m==='disk.folder.uploadFile').length,1);
+});
