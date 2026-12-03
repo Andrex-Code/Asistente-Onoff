@@ -19,7 +19,11 @@ async function fixtures(req,res){
     else if(url.pathname.includes('search-deal'))data.deals=[{id:'9001',tc:'5900',title:'Implementación del servicio',stage:'En seguimiento',client:'Cliente de prueba',responsible:'Asesor de prueba',updatedAt:'2026-10-13T12:00:00Z',url:'https://onoff.bitrix24.es/crm/deal/details/9001/'}];
     else if(url.pathname.includes('translate'))data.translatedText='Hola, ¿en qué puedo ayudarte?';
     else if(url.pathname.includes('improve'))data.improvedText='Con gusto, revisaremos tu solicitud.';
-    else if(url.pathname.includes('transcribe'))Object.assign(data,{transcript:'Olá, preciso de ajuda.',spanish:'Hola, necesito ayuda.'});
+    else if(url.pathname.includes('transcribe')){
+      if(req.method==='GET')data.modes=['pt-es','dictation'];
+      else if(body.mode==='dictation'){assert.ok(body.audioBase64);Object.assign(data,{mode:'dictation',transcript:'Texto dictado de prueba.'});}
+      else Object.assign(data,{transcript:'Olá, preciso de ajuda.',spanish:'Hola, necesito ayuda.'});
+    }
     res.end(JSON.stringify(data));return;
   }
   if(url.pathname==='/qa'){res.setHeader('Content-Type','text/html;charset=utf-8');res.end('<!doctype html><html lang="es"><head><title>ONOFF · Prueba local</title><style>body{margin:0;background:#edf1f4;font-family:Segoe UI,sans-serif;color:#324a50;padding:60px}main{max-width:760px;margin:auto;background:white;padding:36px;border-radius:20px}h1{font-size:22px}p{line-height:1.7}textarea{width:100%;padding:16px;box-sizing:border-box;border:1px solid #dbe3e4;border-radius:12px}@media(max-width:620px){body{padding:16px}main{padding:20px}}</style></head><body><main><h1>Conversación de prueba</h1><p>Datos ficticios para revisar la extensión localmente.</p><ul><li class="mx_EventTile" data-event-id="1" data-self="false"><div class="mx_EventTile_body translate">Hola, ¿ya hay novedades sobre mi solicitud?</div></li><li class="mx_EventTile" data-event-id="2" data-self="true"><div class="mx_EventTile_body translate">Claro, reviso el estado y te confirmo el siguiente paso.</div></li></ul><div class="mx_MessageComposer"><textarea aria-label="Respuesta de prueba">Olá, como posso ajudar?</textarea><button type="button" id="qa-send">Enviar</button></div></main></body></html>');return;}
@@ -30,7 +34,8 @@ async function fixtures(req,res){
 (async()=>{
  try{
   await fs.mkdir(out,{recursive:true});server=http.createServer(fixtures);await new Promise(resolve=>server.listen(0,resolve));const base='http://localhost:'+server.address().port;
-  context=await chromium.launchPersistentContext(path.join(out,'profile-'+Date.now()),{executablePath:process.env.ONOFF_CHROMIUM||undefined,channel:'chromium',headless:true,args:['--disable-extensions-except='+root,'--load-extension='+root,'--proxy-server=127.0.0.1:9','--proxy-bypass-list=localhost;127.0.0.1;[::1]'],viewport:{width:1366,height:768}});context.setDefaultTimeout(7000);context.on('request',request=>{const url=request.url();if(/^https?:/.test(url)&&new URL(url).hostname!=='localhost')errors.push('Solicitud externa bloqueada: '+url);});
+  context=await chromium.launchPersistentContext(path.join(out,'profile-'+Date.now()),{executablePath:process.env.ONOFF_CHROMIUM||undefined,channel:'chromium',headless:true,args:['--disable-extensions-except='+root,'--load-extension='+root,'--proxy-server=127.0.0.1:9','--proxy-bypass-list=localhost;127.0.0.1;[::1]','--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream'],viewport:{width:1366,height:768}});context.setDefaultTimeout(7000);context.on('request',request=>{const url=request.url();if(/^https?:/.test(url)&&new URL(url).hostname!=='localhost')errors.push('Solicitud externa bloqueada: '+url);});
+  await context.grantPermissions(['microphone'],{origin:base});
   const worker=context.serviceWorkers()[0]||await context.waitForEvent('serviceworker');await worker.evaluate(async()=>{for(let i=0;i<100;i++){if((await chrome.storage.sync.get('provider')).provider)return;await new Promise(resolve=>setTimeout(resolve,25));}throw Error('Instalación no completada');});await worker.evaluate(async url=>{await chrome.storage.sync.set({backendUrl:url,provider:'backend-openai',onoffTheme:'light',onoffMascotMotionEnabled:true});},base);const id=new URL(worker.url()).host;
   const page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));await page.goto(base+'/qa#/room/cliente-a');await page.locator('.onoff-mascot').waitFor();await page.locator('.onoff-mascot').click();await page.locator('.onoff-menu-head').waitFor();await shot(page,'menu-light');
   const menu=await page.locator('.ikono-translator-panel').boundingBox();record(menu.width<=284&&menu.height<=540,'Menú principal tiene tamaño compacto');record(await page.locator('.ikono-translator-panel').evaluate(panel=>{const r=panel.getBoundingClientRect();return [...panel.querySelectorAll(':scope>button[data-action]')].every(button=>{const b=button.getBoundingClientRect();return b.top>=r.top&&b.bottom<=r.bottom;});}),'Todas las herramientas del menú caben sin cortar filas');record(await page.locator('.onoff-mascot').getAttribute('title')===null,'Mascota no muestra la etiqueta negra del navegador');record(await page.locator('.onoff-mascot').getAttribute('aria-label')==='Abrir Asistente ONOFF','Mascota conserva nombre accesible');await page.locator('.ikono-translator-panel').screenshot({path:path.join(out,'menu-compact.png')});
@@ -50,6 +55,41 @@ async function fixtures(req,res){
   await page.locator('.mx_MessageComposer textarea').evaluate(el=>el.setSelectionRange(el.value.length,el.value.length));
   await page.locator('.mx_MessageComposer textarea').focus();
   await page.evaluate(()=>{window.qaSent=0;document.querySelector('#qa-send').addEventListener('click',()=>window.qaSent++);document.querySelector('.mx_MessageComposer').addEventListener('keydown',e=>{if(e.key==='Enter')window.qaSent++;});});
+  await open('dictate');
+  const dictation=page.locator('.onoff-dictation');
+  await dictation.locator('[data-stop]').waitFor({state:'visible'});
+  await page.waitForTimeout(350);
+  await dictation.locator('[data-stop]').click();
+  await page.waitForFunction(()=>document.querySelector('#onoff-dictation-text')?.value==='Texto dictado de prueba.');
+  await dictation.locator('[data-improve]').click();
+  await page.waitForFunction(()=>document.querySelector('#onoff-dictation-text')?.value==='Con gusto, revisaremos tu solicitud.');
+  await dictation.locator('[data-undo]').click();
+  record(await dictation.locator('textarea').inputValue()==='Texto dictado de prueba.','Dictado permite revertir mejora');
+  await dictation.locator('[data-insert]').click();
+  record(await page.locator('.mx_MessageComposer textarea').inputValue()==='Borrador que debo conservar Texto dictado de prueba.','Dictado conserva borrador e inserta texto');
+  record(await page.evaluate(()=>window.qaSent)===0,'Dictado nunca envía el mensaje');
+  await open('dictate');await dictation.locator('[data-stop]').waitFor({state:'visible'});
+  await dictation.locator('[data-close]').click();await dictation.waitFor({state:'detached'});
+  record(await page.evaluate(()=>window.qaSent)===0,'Cancelar dictado no envía');
+  await open('dictate');await dictation.locator('[data-stop]').waitFor({state:'visible'});
+  await page.waitForTimeout(350);await dictation.locator('[data-stop]').click();
+  await page.waitForFunction(()=>document.querySelector('#onoff-dictation-text')?.value==='Texto dictado de prueba.');
+  await page.evaluate(()=>{location.hash='#/room/cliente-b';});
+  await dictation.locator('[data-insert]').click();
+  record((await dictation.locator('[role=status]').innerText()).includes('chat original'),'Cambio de sala bloquea la inserción');
+  record(await page.evaluate(()=>window.qaSent)===0,'Cambiar de sala no envía');
+  await dictation.locator('[data-close]').click();await dictation.waitFor({state:'detached'});
+  const robot=page.locator('.onoff-mascot');await robot.click();
+  const prefs=page.locator('.onoff-menu-preferences');await prefs.locator('summary').click();
+  const menuWidth=(await page.locator('.ikono-translator-panel').boundingBox()).width;
+  const fullWidth=(await robot.boundingBox()).width;
+  for(let i=0;i<4;i++)await prefs.getByLabel('Reducir tamaño de la mascota').click();
+  record(await prefs.locator('output').innerText()==='40%','Mascota configurable hasta 40%');
+  record((await robot.boundingBox()).width<fullWidth*.5,'Solo se reduce la mascota');
+  record(Math.abs((await page.locator('.ikono-translator-panel').boundingBox()).width-menuWidth)<1,'Menú conserva ancho al 100%');
+  record(await prefs.evaluate(el=>getComputedStyle(el).getPropertyValue('--on-scale').trim())==='1','Interfaz mantiene escala 1');
+  await page.locator('[data-menu-close]').click();
+  await worker.evaluate(()=>chrome.storage.local.set({onoffMascotSize:100}));
   record(await page.locator('[data-action="scripts"], [data-action="sgc-search"]').count()===0,'Menú sin Scripts de YaDinero ni Buscar en SGC');
 
   const options=await context.newPage();options.on('pageerror',e=>errors.push(e.message));await options.goto('chrome-extension://'+id+'/src/options.html');await options.locator('#onoffMascotMotionEnabled').uncheck();await options.locator('#save').click();await page.locator('.onoff-mascot.is-motion-disabled').waitFor();record((await worker.evaluate(()=>chrome.storage.sync.get('onoffMascotMotionEnabled'))).onoffMascotMotionEnabled===false,'Ajustes persiste movimiento');await shot(options,'options-dark');

@@ -19,6 +19,11 @@
       description: 'Respuestas más claras y profesionales',
       icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 1.25 3.75L17 8l-3.75 1.25L12 13l-1.25-3.75L7 8l3.75-1.25L12 3Z"/><path d="m18.5 13 .75 2.25L21.5 16l-2.25.75L18.5 19l-.75-2.25L15.5 16l2.25-.75.75-2.25ZM5.5 13l.75 2.25L8.5 16l-2.25.75L5.5 19l-.75-2.25L2.5 16l2.25-.75L5.5 13Z"/></svg>'
     },
+    dictate: {
+      label: 'Dictar respuesta',
+      description: 'Convierte tu voz en texto editable',
+      icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11v1a7 7 0 0 0 14 0v-1M12 19v3M8 22h8"/></svg>'
+    },
     audio: {
       label: 'Cargar audio',
       description: 'Transcribe y traduce un audio',
@@ -172,6 +177,7 @@
       find('button[data-action="translate"]'),
       find('button[data-action="falar"]'),
       find('button[data-action="improve"]'),
+      find('button[data-action="dictate"]'),
       find('button[data-action="audio"]'),
       divider,
       find('.onoff-menu-caption[data-group=workspace]'),

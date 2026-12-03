@@ -1,20 +1,29 @@
-module.exports = async function handler(req, res) {
+module.exports = async function handleTranscription(req, res) {
   setCors(res);
 
   if (req.method === 'OPTIONS') return res.status(204).end();
+  if (req.method === 'GET') {
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(200).json({ ok: true, modes: ['pt-es', 'dictation'] });
+  }
   if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'Metodo no permitido.' });
+
+  const { audioBase64, fileName, mimeType, mode } = req.body || {};
+  if (mode !== undefined && !['pt-es', 'dictation'].includes(mode)) return res.status(400).json({ ok: false, error: 'Modo de transcripción no válido.' });
+  const dictation = mode === 'dictation';
 
   try {
     const apiKey = process.env.OPENAI_API_KEY;
     if (!apiKey) return res.status(500).json({ ok: false, error: 'Falta OPENAI_API_KEY en Vercel.' });
 
-    const { audioBase64, fileName, mimeType } = req.body || {};
-    if (!audioBase64) return res.status(400).json({ ok: false, error: 'Audio requerido.' });
+    if (typeof audioBase64 !== 'string' || !audioBase64.trim()) return res.status(400).json({ ok: false, error: 'Audio requerido.' });
 
+    const maxBytes = dictation ? 2.5 * 1024 * 1024 : 24 * 1024 * 1024;
+    if (audioBase64.length > Math.ceil(maxBytes / 3) * 4 + 4) return res.status(413).json({ ok: false, error: 'El audio es demasiado grande.' });
     const audioBuffer = Buffer.from(audioBase64, 'base64');
-    const maxBytes = 24 * 1024 * 1024;
+    if (!audioBuffer.length) return res.status(400).json({ ok: false, error: 'Audio vacío.' });
     if (audioBuffer.byteLength > maxBytes) {
-      return res.status(413).json({ ok: false, error: 'El audio supera 24 MB. Usa un audio mas corto.' });
+      return res.status(413).json({ ok: false, error: dictation ? 'El dictado supera 2,5 MB. Graba un mensaje más corto.' : 'El audio supera 24 MB. Usa un audio mas corto.' });
     }
 
     const cleanMimeType = normalizeMimeType(mimeType || 'application/octet-stream');
@@ -23,8 +32,8 @@ module.exports = async function handler(req, res) {
     const formData = new FormData();
     formData.append('file', audioBlob, normalizedName);
     formData.append('model', process.env.OPENAI_TRANSCRIPTION_MODEL || 'gpt-4o-mini-transcribe');
-    formData.append('language', 'pt');
-    formData.append('prompt', 'Audio de un cliente en portugues brasileno dentro de un chat de atencion al cliente.');
+    formData.append('language', dictation ? 'es' : 'pt');
+    formData.append('prompt', dictation ? 'Dictado de un asesor de servicio al cliente en español de Colombia. Transcribe únicamente lo que se escucha; conserva nombres, números, fechas y negaciones.' : 'Audio de un cliente en portugues brasileno dentro de un chat de atencion al cliente.');
     formData.append('response_format', 'json');
 
     const transcriptionResponse = await fetch('https://api.openai.com/v1/audio/transcriptions', {
@@ -40,6 +49,8 @@ module.exports = async function handler(req, res) {
 
     const transcript = clean(transcriptionData?.text || '');
     if (!transcript) return res.status(500).json({ ok: false, error: 'No se recibio transcripcion.' });
+
+    if (dictation) return res.status(200).json({ ok: true, mode: 'dictation', transcript });
 
     const translationResponse = await fetch(getBaseUrl(req) + '/api/translate', {
       method: 'POST',
@@ -102,6 +113,6 @@ function getBaseUrl(req) {
 
 function setCors(res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
 }

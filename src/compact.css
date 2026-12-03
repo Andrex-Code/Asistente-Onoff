@@ -118,7 +118,7 @@
 .onoff-ui .ikono-translator-section { padding: calc(10px * var(--on-scale,1)) calc(12px * var(--on-scale,1)); }
 .onoff-ui .ikono-translator-section p { font-size: calc(12px * var(--on-scale,1)); line-height: 1.55; }
 .onoff-ui .ikono-translator-actions { padding: calc(8px * var(--on-scale,1)) calc(12px * var(--on-scale,1)); }
-.ikono-translator-launcher.onoff-mascot { width: calc(80px * var(--on-scale,1)); height: calc(100px * var(--on-scale,1)); }
+.ikono-translator-launcher.onoff-mascot { width: calc(80px * var(--on-mascot-scale,1)); height: calc(100px * var(--on-mascot-scale,1)); }
 
 @media (max-width: 620px) {
   .onoff-ui.ikono-translator-panel { max-height: min(calc(540px * var(--on-scale,1)), calc(100dvh - 20px)); padding: calc(10px * var(--on-scale,1)); }
@@ -126,5 +126,5 @@
   .onoff-ui .onoff-script-list { max-height: calc(140px * var(--on-scale,1)); }
   .onoff-ui .onoff-script-preview { max-height: calc(215px * var(--on-scale,1)); }
   .onoff-ui .onoff-bitrix-card dl { grid-template-columns: 1fr; }
-  .ikono-translator-launcher.onoff-mascot { width: calc(68px * var(--on-scale,1)); height: calc(88px * var(--on-scale,1)); }
+  .ikono-translator-launcher.onoff-mascot { width: calc(68px * var(--on-mascot-scale,1)); height: calc(88px * var(--on-mascot-scale,1)); }
 }
