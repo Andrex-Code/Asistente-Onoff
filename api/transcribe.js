@@ -1,17 +1,21 @@
-module.exports = (req, res) => handleTranscription(req, res, false);
-module.exports.dictate = (req, res) => handleTranscription(req, res, true);
-
-async function handleTranscription(req, res, dictation) {
+module.exports = async function handleTranscription(req, res) {
   setCors(res);
 
   if (req.method === 'OPTIONS') return res.status(204).end();
+  if (req.method === 'GET') {
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(200).json({ ok: true, modes: ['pt-es', 'dictation'] });
+  }
   if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'Metodo no permitido.' });
+
+  const { audioBase64, fileName, mimeType, mode } = req.body || {};
+  if (mode !== undefined && !['pt-es', 'dictation'].includes(mode)) return res.status(400).json({ ok: false, error: 'Modo de transcripción no válido.' });
+  const dictation = mode === 'dictation';
 
   try {
     const apiKey = process.env.OPENAI_API_KEY;
     if (!apiKey) return res.status(500).json({ ok: false, error: 'Falta OPENAI_API_KEY en Vercel.' });
 
-    const { audioBase64, fileName, mimeType } = req.body || {};
     if (typeof audioBase64 !== 'string' || !audioBase64.trim()) return res.status(400).json({ ok: false, error: 'Audio requerido.' });
 
     const maxBytes = dictation ? 2.5 * 1024 * 1024 : 24 * 1024 * 1024;
@@ -109,6 +113,6 @@ function getBaseUrl(req) {
 
 function setCors(res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
 }

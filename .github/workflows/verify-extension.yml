@@ -33,6 +33,8 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: Browser QA with local fixtures
         run: npm run test:ui
+      - name: Appearance and independent mascot sizing
+        run: npm run test:appearance
       - name: Bitrix cross-origin regression with local fixtures
         run: npm run test:bitrix
       - name: Offline screenshot, barcode and OCR regression

@@ -10,8 +10,9 @@
     event.preventDefault();
     if (active) return;
     const candidates = [...document.querySelectorAll(EDITOR)].filter(el =>
-      el.getClientRects().length && !el.disabled && !el.readOnly && el.getAttribute('aria-disabled') !== 'true');
-    const editor = candidates.includes(document.activeElement) ? document.activeElement : candidates.length === 1 ? candidates[0] : null;
+      el.getClientRects().length && getComputedStyle(el).visibility === 'visible' && !el.disabled && !el.readOnly && el.getAttribute('aria-disabled') !== 'true');
+    const roots = candidates.filter(el => !candidates.some(other => other !== el && other.contains(el)));
+    const editor = roots.find(el => el === document.activeElement || el.contains(document.activeElement)) || (roots.length === 1 ? roots[0] : null);
     open(editor);
   });
   window.addEventListener('pagehide', () => { if (active) close(active); });
@@ -193,7 +194,7 @@
   }
 
   async function improve(s) {
-    if (active !== s || s.state !== 'ready' && s.state !== 'error' || !s.text.value.trim()) return;
+    if (active !== s || !['ready','error','idle'].includes(s.state) || !s.text.value.trim()) return;
     const before = s.text.value;
     const token = ++s.generation;
     s.state = 'improving'; status(s, 'Mejorando redacción…'); refresh(s);
@@ -214,7 +215,7 @@
   function insert(s) {
     const editor = s.editor;
     const text = s.text.value.trim();
-    if (!text || !editor?.isConnected || location.href !== s.room || !editor.matches(EDITOR) || !editor.getClientRects().length || editor.disabled || editor.readOnly || editor.getAttribute('aria-disabled') === 'true') {
+    if (!text || !editor?.isConnected || location.href !== s.room || !editor.matches(EDITOR) || !editor.getClientRects().length || getComputedStyle(editor).visibility !== 'visible' || editor.disabled || editor.readOnly || editor.getAttribute('aria-disabled') === 'true') {
       status(s, 'El chat original ya no está disponible. Copia el texto y pégalo manualmente.');
       return;
     }

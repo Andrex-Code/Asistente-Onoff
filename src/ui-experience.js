@@ -57,6 +57,12 @@
   function decorate(root) {
     root.classList.add('onoff-ui');
     appearance(root);
+    if (root.matches('.onoff-mascot')) {
+      // Re-clamp a saved position after the real size is applied on mount/reload.
+      requestAnimationFrame(() => {
+        if (root.isConnected) window.dispatchEvent(new Event('onoff:appearance-resized'));
+      });
+    }
     const header = root.querySelector('header');
     if (header && !header.classList.contains('onoff-window-header')) {
       header.classList.add('onoff-window-header');

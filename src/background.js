@@ -127,10 +127,17 @@ async function transcribeAudio(audioBase64, fileName, mimeType, dictation = fals
   const settings = await chrome.storage.sync.get(Object.keys(DEFAULTS));
   const backendUrl = normalizeBackendUrl(settings.backendUrl);
   if (!backendUrl) throw new Error('Falta configurar la URL del backend en Opciones.');
-  const response = await fetch(`${backendUrl}/api/${dictation ? 'dictation' : 'transcribe'}`, {
+  if (dictation) {
+    const capabilities = await fetch(`${backendUrl}/api/transcribe`, { method: 'GET', cache: 'no-store' });
+    const info = await safeJson(capabilities);
+    if (!capabilities.ok || !info?.ok || !info?.modes?.includes('dictation')) {
+      throw new Error('El backend todavía no admite el dictado en español. No se envió el audio.');
+    }
+  }
+  const response = await fetch(`${backendUrl}/api/transcribe`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ audioBase64, fileName, mimeType })
+    body: JSON.stringify({ audioBase64, fileName, mimeType, ...(dictation ? { mode: 'dictation' } : {}) })
   });
   const data = await safeJson(response);
   if (!response.ok || !data?.ok) throw new Error(data?.error || `Backend respondió ${response.status}.`);
