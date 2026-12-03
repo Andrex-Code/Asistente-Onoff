@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Asistente ONOFF",
-  "version": "1.13.0",
+  "version": "1.14.0",
   "description": "Asistente ONOFF para traducción, mejora de textos, plantillas, seguimientos, audios, búsqueda en Bitrix y asistencia conversacional.",
   "permissions": [
     "contextMenus",
@@ -45,7 +45,8 @@
         "src/menu-polish.js",
         "src/templates-window.js",
         "src/ui-experience.js",
-        "src/image-scan.js"
+        "src/image-scan.js",
+        "src/dictation.js"
       ],
       "css": [
         "src/content.css",
@@ -58,7 +59,8 @@
         "src/templates-window.css",
         "src/ui-refresh.css",
         "src/robot.css",
-        "src/compact.css"
+        "src/compact.css",
+        "src/dictation.css"
       ],
       "run_at": "document_idle"
     }

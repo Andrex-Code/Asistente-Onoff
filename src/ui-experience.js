@@ -1,11 +1,11 @@
 (() => {
   'use strict';
   const WINDOWS = '.onoff-assistant-window,.onoff-bitrix-search,.onoff-sgc-search,.onoff-followups-window,.onoff-templates-window,.onoff-scripts-window';
-  const ROOTS = WINDOWS + ',.ikono-translator-panel,.ikono-translator-bubble,.ikono-translator-toolbar,.ikono-translator-launcher,.onoff-task-surface,.onoff-task-result-stack,.onoff-image-scan';
+  const ROOTS = WINDOWS + ',.ikono-translator-panel,.ikono-translator-bubble,.ikono-translator-toolbar,.ikono-translator-launcher,.onoff-task-surface,.onoff-task-result-stack,.onoff-image-scan,.onoff-dictation';
   const IKONO = /^(?:.+\.)?ikono\.im$/i.test(location.hostname);
   const THEME_MARKERS = ['data-theme', 'data-color-scheme', 'class', 'style'];
-  const SIZE_KEY = 'onoffInterfaceSize';
-  const SIZES = [85, 100, 115, 130];
+  const SIZE_KEY = 'onoffMascotSize';
+  const SIZES = [40, 55, 70, 85, 100, 115, 130, 150];
   const icons = {
     chat: '<rect x="3" y="5" width="18" height="14" rx="5"/><path d="M8 10h.1M16 10h.1M8 14h8"/>',
     search: '<circle cx="10" cy="10" r="6"/><path d="m15 15 5 5M7 10h6"/>',
@@ -49,7 +49,8 @@
 
   function appearance(root) {
     root.dataset.theme = themed || (theme === 'system' ? hostTheme() : theme);
-    root.style.setProperty('--on-scale', size / 100);
+    root.style.setProperty('--on-scale', '1');
+    if (root.matches('.onoff-mascot')) root.style.setProperty('--on-mascot-scale', size / 100);
     root.classList.toggle('onoff-motion-reduced', !motion);
   }
 
@@ -114,7 +115,7 @@
       footer = document.createElement('details');
       footer.className = 'onoff-menu-preferences';
       const systemLabel = IKONO ? 'Igual que iKono' : 'Automática';
-      footer.innerHTML = '<summary>Personalizar</summary><label class="onoff-theme-select">Apariencia<select class="onoff-theme-control" aria-label="Tema de la extensión"><option value="system">'+systemLabel+'</option><option value="light">Clara</option><option value="dark">Oscura</option></select></label><div class="onoff-size-control" role="group" aria-label="Tamaño del asistente"><span>Tamaño</span><div><button type="button" data-size-step="-1" aria-label="Reducir tamaño del asistente" title="Reducir tamaño">−</button><output aria-live="polite">100%</output><button type="button" data-size-step="1" aria-label="Aumentar tamaño del asistente" title="Aumentar tamaño">+</button></div></div>';
+      footer.innerHTML = '<summary>Personalizar</summary><label class="onoff-theme-select">Apariencia<select class="onoff-theme-control" aria-label="Tema de la extensión"><option value="system">'+systemLabel+'</option><option value="light">Clara</option><option value="dark">Oscura</option></select></label><div class="onoff-size-control" role="group" aria-label="Tamaño de la mascota"><span>Mascota</span><div><button type="button" data-size-step="-1" aria-label="Reducir tamaño de la mascota" title="Reducir tamaño">−</button><output aria-live="polite">100%</output><button type="button" data-size-step="1" aria-label="Aumentar tamaño de la mascota" title="Aumentar tamaño">+</button></div></div>';
       panel.append(footer);
       footer.querySelector('select').value = theme;
       footer.querySelectorAll('[data-size-step]').forEach(button => button.addEventListener('click', () => {

@@ -42,8 +42,15 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message?.type === 'ONOFF_IMPROVE') {
-    improveText(message.text)
+    improveText(message.text, message.mode)
       .then((improvedText) => sendResponse({ ok: true, improvedText }))
+      .catch((error) => sendResponse({ ok: false, error: error.message }));
+    return true;
+  }
+
+  if (message?.type === 'ONOFF_DICTATE_AUDIO') {
+    transcribeAudio(message.audioBase64, message.fileName, message.mimeType, true)
+      .then((result) => sendResponse({ ok: true, ...result }))
       .catch((error) => sendResponse({ ok: false, error: error.message }));
     return true;
   }
@@ -102,31 +109,32 @@ async function translate(text, direction) {
   return translateOfflineBasic(text, direction);
 }
 
-async function improveText(text) {
+async function improveText(text, mode) {
   const settings = await chrome.storage.sync.get(Object.keys(DEFAULTS));
   const backendUrl = normalizeBackendUrl(settings.backendUrl);
   if (!backendUrl) throw new Error('Falta configurar la URL del backend en Opciones.');
   const response = await fetch(`${backendUrl}/api/improve-text`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ text })
+    body: JSON.stringify({ text, ...(mode === 'dictation' ? { mode } : {}) })
   });
   const data = await safeJson(response);
   if (!response.ok || !data?.ok) throw new Error(data?.error || `Backend respondió ${response.status}.`);
   return cleanupTranslation(data.improvedText || '');
 }
 
-async function transcribeAudio(audioBase64, fileName, mimeType) {
+async function transcribeAudio(audioBase64, fileName, mimeType, dictation = false) {
   const settings = await chrome.storage.sync.get(Object.keys(DEFAULTS));
   const backendUrl = normalizeBackendUrl(settings.backendUrl);
   if (!backendUrl) throw new Error('Falta configurar la URL del backend en Opciones.');
-  const response = await fetch(`${backendUrl}/api/transcribe`, {
+  const response = await fetch(`${backendUrl}/api/${dictation ? 'dictation' : 'transcribe'}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ audioBase64, fileName, mimeType })
   });
   const data = await safeJson(response);
   if (!response.ok || !data?.ok) throw new Error(data?.error || `Backend respondió ${response.status}.`);
+  if (dictation && (data.mode !== 'dictation' || !data.transcript)) throw new Error('El backend no admite todavía el dictado en español. Actualiza el backend.');
   return { transcript: data.transcript, spanish: data.spanish };
 }
 

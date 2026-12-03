@@ -1,5 +1,5 @@
 /* The ONOFF character stays pearl white in both themes, like the approved concept. */
-.ikono-translator-launcher.onoff-mascot { width:98px;height:124px;border:0;padding:0;background:transparent!important;box-shadow:none!important;overflow:visible!important;border-radius:20px;isolation:isolate;transform:none!important;transition:none!important;will-change:auto; }
+.ikono-translator-launcher.onoff-mascot { width:calc(98px * var(--on-mascot-scale,1));height:calc(124px * var(--on-mascot-scale,1));border:0;padding:0;background:transparent!important;box-shadow:none!important;overflow:visible!important;border-radius:20px;isolation:isolate;transform:none!important;transition:none!important;will-change:auto; }
 .onoff-mascot .onoff-robot {display:block;width:100%;height:100%;overflow:visible;pointer-events:none;}
 .onoff-mascot::before,.onoff-mascot::after {content:none!important;}
 .onoff-mascot .onoff-robot-fallback {display:none;}
@@ -31,6 +31,6 @@
 @keyframes onoff-thinking {0%,100% {opacity:.75;}50% {opacity:1;}}
 @keyframes onoff-spark {from {opacity:0;transform:translateY(5px);}50% {opacity:1;}to {opacity:0;transform:translateY(-5px);}}
 @media(prefers-reduced-motion:reduce){.onoff-mascot *{animation:none!important;transition:none!important;}.onoff-mascot .onoff-robot-gaze{transform:none!important;}}
-@media(max-width:520px){.ikono-translator-launcher.onoff-mascot{width:82px;height:104px;}}
+@media(max-width:520px){.ikono-translator-launcher.onoff-mascot{width:calc(82px * var(--on-mascot-scale,1));height:calc(104px * var(--on-mascot-scale,1));}}
 
 .onoff-robot-status{max-width:min(210px,calc(100vw - 16px));overflow:hidden;text-overflow:ellipsis;}.onoff-mascot[data-tip-align=right] .onoff-robot-status{right:0;left:auto;transform:none;}.onoff-mascot[data-tip-align=left] .onoff-robot-status{left:0;transform:none;}

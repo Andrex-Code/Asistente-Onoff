@@ -147,6 +147,7 @@ function renderMainPanel() {
     <button type="button" data-action="translate">Traducir selección</button>
     <button type="button" data-action="falar">Falar selección</button>
     <button type="button" data-action="improve">Mejorar texto seleccionado</button>
+    ${(/(?:^|\.)ikono\.im$/i.test(location.hostname) || (location.hostname === "localhost" && document.querySelector(".mx_MessageComposer"))) ? '<button type="button" data-action="dictate">Dictar respuesta</button>' : ""}
     <button type="button" data-action="templates">Plantillas</button>
     <button type="button" data-action="followups">Seguimientos</button>
     <button type="button" data-action="audio">Cargar audio</button>
