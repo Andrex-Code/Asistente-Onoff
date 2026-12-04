@@ -178,9 +178,10 @@
         reader.readAsDataURL(blob);
       });
       if (!current(s, token)) return;
-      const response = await chrome.runtime.sendMessage({ type: 'ONOFF_DICTATE_AUDIO', audioBase64, fileName: 'dictado.' + ext, mimeType: mime });
+      const response = await requestTranscript({ audioBase64, fileName: 'dictado.' + ext, mimeType: mime });
       if (!current(s, token)) return;
-      if (!response?.ok || !response.transcript?.trim()) throw new Error(response?.error || 'No se recibió texto.');
+      if (!response?.ok) throw new Error(response?.error || 'La extensión no devolvió una respuesta de dictado.');
+      if (typeof response.transcript !== 'string' || !response.transcript.trim()) throw new Error('El servicio devolvió una transcripción vacía.');
       s.text.value = response.transcript.trim();
       s.state = 'ready';
       status(s, s.editor ? 'Transcripción lista. Revisa el texto antes de insertarlo.' : 'Transcripción lista. Copia el texto para pegarlo en el chat.');
@@ -191,6 +192,26 @@
       status(s, error.message || 'No se pudo transcribir.');
     }
     refresh(s);
+  }
+
+  function requestTranscript(audio) {
+    return new Promise((resolve, reject) => {
+      const port = chrome.runtime.connect({ name: 'ONOFF_DICTATION' });
+      port.onMessage.addListener(response => {
+        port.disconnect();
+        resolve(response);
+      });
+      port.onDisconnect.addListener(() => {
+        const detail = chrome.runtime.lastError?.message;
+        reject(new Error(detail || 'Se perdió la conexión con el dictado. Vuelve a intentarlo.'));
+      });
+      try {
+        port.postMessage(audio);
+      } catch (error) {
+        port.disconnect();
+        reject(error);
+      }
+    });
   }
 
   async function improve(s) {

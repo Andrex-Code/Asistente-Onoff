@@ -55,12 +55,19 @@ async function fixtures(req,res){
   await page.locator('.mx_MessageComposer textarea').evaluate(el=>el.setSelectionRange(el.value.length,el.value.length));
   await page.locator('.mx_MessageComposer textarea').focus();
   await page.evaluate(()=>{window.qaSent=0;document.querySelector('#qa-send').addEventListener('click',()=>window.qaSent++);document.querySelector('.mx_MessageComposer').addEventListener('keydown',e=>{if(e.key==='Enter')window.qaSent++;});});
+  // A competing listener can answer a shared one-off message before the backend does.
+  await worker.evaluate(() => {
+    chrome.runtime.onMessage.addListener((message, _sender, respond) => {
+      if (message?.type === 'ONOFF_DICTATE_AUDIO') respond(null);
+    });
+  });
   await open('dictate');
   const dictation=page.locator('.onoff-dictation');
   await dictation.locator('[data-stop]').waitFor({state:'visible'});
-  await page.waitForTimeout(350);
+  await page.waitForFunction(()=>document.querySelector('.onoff-dictation [data-clock]')?.textContent !== '00:00');
   await dictation.locator('[data-stop]').click();
-  await page.waitForFunction(()=>document.querySelector('#onoff-dictation-text')?.value==='Texto dictado de prueba.');
+  await page.waitForFunction(()=>['ready','error'].includes(document.querySelector('.onoff-dictation')?.dataset.state));
+  assert.equal(await dictation.locator('textarea').inputValue(),'Texto dictado de prueba.',await dictation.locator('[role=status]').innerText());
   await dictation.locator('[data-improve]').click();
   await page.waitForFunction(()=>document.querySelector('#onoff-dictation-text')?.value==='Con gusto, revisaremos tu solicitud.');
   await dictation.locator('[data-undo]').click();
@@ -72,7 +79,7 @@ async function fixtures(req,res){
   await dictation.locator('[data-close]').click();await dictation.waitFor({state:'detached'});
   record(await page.evaluate(()=>window.qaSent)===0,'Cancelar dictado no envía');
   await open('dictate');await dictation.locator('[data-stop]').waitFor({state:'visible'});
-  await page.waitForTimeout(350);await dictation.locator('[data-stop]').click();
+  await page.waitForFunction(()=>document.querySelector('.onoff-dictation [data-clock]')?.textContent !== '00:00');await dictation.locator('[data-stop]').click();
   await page.waitForFunction(()=>document.querySelector('#onoff-dictation-text')?.value==='Texto dictado de prueba.');
   await page.evaluate(()=>{location.hash='#/room/cliente-b';});
   await dictation.locator('[data-insert]').click();

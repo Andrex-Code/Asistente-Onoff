@@ -72,6 +72,24 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   return false;
 });
 
+chrome.runtime.onConnect.addListener(port => {
+  if (port.name !== 'ONOFF_DICTATION' || port.sender?.id !== chrome.runtime.id) return;
+
+  const receiveAudio = async ({ audioBase64, fileName, mimeType } = {}) => {
+    port.onMessage.removeListener(receiveAudio);
+    let reply;
+    try {
+      const { transcript } = await transcribeAudio(audioBase64, fileName, mimeType, true);
+      reply = { ok: true, transcript };
+    } catch (error) {
+      reply = { ok: false, error: error.message || 'No se pudo transcribir el audio.' };
+    }
+    // The dialog may have closed while the server was responding.
+    try { port.postMessage(reply); } catch {}
+  };
+  port.onMessage.addListener(receiveAudio);
+});
+
 let packagedAfacturarPromise;
 
 async function loadPackagedAfacturar() {
