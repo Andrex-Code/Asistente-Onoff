@@ -15,7 +15,9 @@
     "preview:sgc": "node scripts/preview-sgc.cjs"
   },
   "dependencies": {
-    "@vercel/blob": "^2.0.0"
+    "@vercel/blob": "^2.0.0",
+    "saxes": "6.0.0",
+    "yauzl": "3.3.1"
   },
   "engines": {
     "node": "22.x"
@@ -23,9 +25,10 @@
   "devDependencies": {
     "@tesseract.js-data/spa": "1.0.0",
     "@zxing/library": "0.23.0",
-    "tesseract.js": "7.0.0",
-    "linkedom": "0.18.13",
+    "fflate": "0.8.2",
     "jsbarcode": "3.12.3",
-    "playwright": "1.60.0"
+    "linkedom": "0.18.13",
+    "playwright": "1.60.0",
+    "tesseract.js": "7.0.0"
   }
 }

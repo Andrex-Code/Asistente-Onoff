@@ -19,6 +19,15 @@ const server = http.createServer(async (req, res) => {
   let raw = ''; for await (const chunk of req) raw += chunk;
   const body = JSON.parse(raw); calls.push({ endpoint: req.url, body });
   res.setHeader('Content-Type', 'application/json');
+  if (body.action === 'cartera') {
+    const first = calls.filter(call => call.body.action === 'cartera').length === 1;
+    const cartera = first ? {
+      status: 'available', modifiedAt: '2026-12-04T11:00:00Z', checkedAt: '2026-12-04T12:00:00Z',
+      invoices: { known: true, records: [{ number: 'FE-PRUEBA-1', issuedOn: '2026-11-10', amount: 30000, concepts: ['Software'] }] },
+      installments: { known: true, records: [{ credit: 'SOL-1', installment: '3', dueOn: '2026-12-15', balance: 50000 }] }
+    } : { status: 'unavailable' };
+    return res.end(JSON.stringify({ ok: true, cartera }));
+  }
   if (body.tc === '9999') { res.writeHead(503); return res.end(JSON.stringify({ ok: false, error: 'Bitrix de prueba no disponible.' })); }
   const data = req.url.endsWith('search-deal')
     ? { ok: true, deals: [
@@ -104,6 +113,15 @@ const server = http.createServer(async (req, res) => {
     assert.equal(await card.getByRole('tab', { name: 'Negociación', exact: true }).getAttribute('aria-selected'), 'true');
     await card.screenshot({ path: path.join(output, 'deal-tab.png') });
     record('Pestañas muestran plan y compañía, admiten teclado y no repiten consultas');
+    await card.getByRole('tab', { name: 'Cartera', exact: true }).click();
+    await card.getByText('Facturas pendientes de pago (1)', { exact: true }).waitFor();
+    assert.match(await card.innerText(), /FE-PRUEBA-1/);
+    assert.match(await card.innerText(), /Cuotas pendientes del crédito POS \(1\)/);
+    assert.deepEqual(calls.find(call => call.body.action === 'cartera').body, { tc: '8968', action: 'cartera' });
+    await card.getByRole('button', { name: 'Actualizar cartera', exact: true }).click();
+    await card.getByText('No se pudo verificar la versión vigente del Excel.', { exact: true }).waitFor();
+    assert.equal(await card.getByText(/FE-PRUEBA-1/).count(), 0);
+    record('Cartera consulta la TC exacta y quita los importes cuando SharePoint no confirma la versión');
     assert.equal(await panel.locator('.onoff-bitrix-card').count(), 1);
     assert.match(await panel.locator('.onoff-bitrix-card').first().innerText(), /Coincidencia exacta/);
     record('La interfaz muestra solo la exacta cuando existe');
@@ -122,6 +140,7 @@ const server = http.createServer(async (req, res) => {
     assert.equal(await panel.locator('.onoff-bitrix-card').count(), 1);
     assert.match(await panel.locator('.onoff-bitrix-card').innerText(), /TC similar/);
     assert.equal(await panel.locator('.onoff-bitrix-tasks').count(), 0);
+    assert.equal(await panel.getByRole('tab', { name: 'Cartera', exact: true }).count(), 0);
     record('Sin TC exacta muestra similares sin asociar tareas de otra TC');
     await search('20107'); await panel.locator('.onoff-bitrix-card').first().waitFor();
     assert.equal(await panel.locator('.onoff-bitrix-tasks').count(), 0);

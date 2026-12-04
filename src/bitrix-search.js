@@ -38,6 +38,7 @@
     event.preventDefault(); event.stopPropagation();
     if (!searchWindow) buildWindow();
     const open = searchWindow.hidden;
+    if (!open) resetCarteraTab();
     searchWindow.hidden = !open;
     event.currentTarget.classList.toggle('is-active', open);
     if (open) { notifyMascot('notify', 1300); await applyPosition(); input.focus(); }
@@ -57,7 +58,11 @@
     document.body.appendChild(searchWindow);
     input = searchWindow.querySelector('input'); resultBox = searchWindow.querySelector('.onoff-bitrix-results'); statusBox = searchWindow.querySelector('.onoff-bitrix-status'); submitButton = searchWindow.querySelector('button[type="submit"]');
     searchWindow.querySelector('[data-close]').onclick = closeWindow;
-    searchWindow.querySelector('[data-min]').onclick = e => { searchWindow.classList.toggle('is-minimized'); e.currentTarget.textContent = searchWindow.classList.contains('is-minimized') ? '□' : '−'; };
+    searchWindow.querySelector('[data-min]').onclick = e => {
+      const minimized = searchWindow.classList.toggle('is-minimized');
+      if (minimized) resetCarteraTab();
+      e.currentTarget.textContent = minimized ? '□' : '−';
+    };
     const pin = searchWindow.querySelector('[data-pin]');
     pin.innerHTML = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m9 3 6 0-1 6 4 4v2H6v-2l4-4-1-6ZM12 15v6"/></svg>';
     const setPinned = value => {
@@ -86,7 +91,17 @@
     searchWindow.querySelector('[data-label]').textContent = map[mode][0]; input.placeholder = map[mode][1]; input.value = ''; input.focus();
   }
 
-  function closeWindow() { searchWindow.hidden = true; panel.querySelector('[data-action="bitrix-search"]')?.classList.remove('is-active'); }
+  function closeWindow() {
+    resetCarteraTab();
+    searchWindow.hidden = true;
+    panel.querySelector('[data-action="bitrix-search"]')?.classList.remove('is-active');
+  }
+
+  function resetCarteraTab() {
+    for (const tab of searchWindow.querySelectorAll('[data-cartera-tab][aria-selected="true"]')) {
+      tab.parentElement.firstElementChild.click();
+    }
+  }
 
   async function runSearch() {
     if (submitButton.disabled) return;
@@ -210,27 +225,135 @@
         : 'No fue posible consultar la compañía asociada. Verifique el acceso en Bitrix e intente buscar nuevamente.';
       companyBody.appendChild(message);
     }
-    const panels = [negotiation, companyBody].map((body, index) => {
+    const bodies = [negotiation, companyBody];
+    const labels = ['Negociación', 'Compañía'];
+    const cartera = normalizePlatform(deal.tc) === normalizePlatform(tc) ? carteraPanel(tc) : null;
+    if (cartera) {
+      bodies.push(cartera.body);
+      labels.push('Cartera');
+    }
+    const panels = bodies.map((body, index) => {
       const panel = document.createElement('section'); panel.className = 'onoff-bitrix-record-panel';
       panel.id = `${prefix}-panel-${index}`; panel.setAttribute('role', 'tabpanel'); panel.setAttribute('aria-labelledby', `${prefix}-tab-${index}`);
       while (body.firstChild) panel.appendChild(body.firstChild);
       return panel;
     });
-    const buttons = ['Negociación', 'Compañía'].map((label, index) => {
+    const buttons = labels.map((label, index) => {
       const button = document.createElement('button'); button.type = 'button'; button.textContent = label;
+      if (index === 2) button.dataset.carteraTab = '';
       button.id = `${prefix}-tab-${index}`; button.setAttribute('role', 'tab'); button.setAttribute('aria-controls', panels[index].id);
       button.onclick = () => select(index);
       button.onkeydown = event => {
         if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-        event.preventDefault(); const next = event.key === 'Home' ? 0 : event.key === 'End' ? 1 : 1 - index;
+        event.preventDefault();
+        const last = labels.length - 1;
+        const next = event.key === 'Home' ? 0 : event.key === 'End' ? last
+          : event.key === 'ArrowLeft' ? (index + last) % labels.length : (index + 1) % labels.length;
         select(next); buttons[next].focus();
       };
       tabs.appendChild(button); return button;
     });
     function select(index) {
       buttons.forEach((button, i) => { button.setAttribute('aria-selected', String(i === index)); button.tabIndex = i === index ? 0 : -1; panels[i].hidden = i !== index; });
+      if (index === 2) void cartera.load();
+      else cartera?.clear();
     }
     select(0); article.append(tabs, ...panels); return article;
+  }
+
+  function carteraPanel(tc) {
+    const body = document.createElement('div');
+    const update = document.createElement('button');
+    update.type = 'button';
+    update.className = 'onoff-bitrix-link';
+    update.textContent = 'Actualizar cartera';
+    const status = document.createElement('p');
+    status.className = 'onoff-bitrix-record-notice';
+    status.setAttribute('role', 'status');
+    const content = document.createElement('div');
+    content.className = 'onoff-bitrix-cartera';
+    body.append(update, status, content);
+    let revision = 0;
+
+    function clear() {
+      revision++;
+      content.replaceChildren();
+      status.textContent = '';
+      update.disabled = false;
+    }
+
+    async function load() {
+      if (update.disabled) return;
+      const current = ++revision;
+      update.disabled = true;
+      content.replaceChildren();
+      status.textContent = 'Verificando el Excel original en SharePoint…';
+      try {
+        const { cartera } = await queryBitrix('cartera', tc);
+        if (current !== revision || !content.isConnected) return;
+        if (cartera?.status !== 'available') {
+          status.textContent = {
+            updating: 'El Excel cambió durante la consulta. Pulsa Actualizar cartera para consultar la nueva versión.',
+            unauthorized: 'Este dispositivo aún no tiene acceso a la cartera.'
+          }[cartera?.status] || 'No se pudo verificar la versión vigente del Excel.';
+          return;
+        }
+        status.textContent = 'Excel actualizado: ' + formatDate(cartera.modifiedAt) + ' · Verificado: ' + formatDate(cartera.checkedAt);
+        content.append(
+          carteraList('Facturas pendientes de pago', cartera.invoices, record => [
+            'Factura ' + record.number, record.concepts?.length ? record.concepts.join(' + ') : 'Concepto sin desglose',
+            'Emisión ' + carteraDate(record.issuedOn), 'Valor a cobrar ' + carteraMoney(record.amount)
+          ]),
+          carteraList('Cuotas pendientes del crédito POS', cartera.installments, record => [
+            'Cuota ' + record.installment, 'Crédito ' + record.credit,
+            'Vence ' + carteraDate(record.dueOn), 'Saldo ' + carteraMoney(record.balance)
+          ])
+        );
+      } catch (error) {
+        if (current === revision) status.textContent = error.message || 'No se pudo verificar la versión vigente del Excel.';
+      } finally {
+        if (current === revision) update.disabled = false;
+      }
+    }
+    update.onclick = load;
+    return { body, clear, load };
+  }
+
+  function carteraList(title, result, fields) {
+    const section = document.createElement('section');
+    section.className = 'onoff-bitrix-plan';
+    const heading = document.createElement('strong');
+    const records = result?.records || [];
+    heading.textContent = result?.known ? title + ' (' + records.length + ')' : title;
+    section.appendChild(heading);
+    if (records.length) {
+      const list = document.createElement('ul');
+      for (const record of records) {
+        const item = document.createElement('li');
+        item.textContent = fields(record).join(' · ');
+        list.appendChild(item);
+      }
+      section.appendChild(list);
+    } else {
+      const message = document.createElement('p');
+      message.textContent = !result?.known ? 'El Excel no tiene registros de esta TC en esta hoja.'
+        : result.unresolved ? 'El Excel contiene registros sin confirmar.' : 'Sin pendientes registrados para esta TC.';
+      section.appendChild(message);
+    }
+    if (result?.unresolved) {
+      const notice = document.createElement('small');
+      notice.textContent = result.unresolved + ' registros pendientes de verificar por datos incompletos o contradictorios.';
+      section.appendChild(notice);
+    }
+    return section;
+  }
+
+  function carteraDate(value) {
+    return new Intl.DateTimeFormat('es-CO', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(value));
+  }
+
+  function carteraMoney(value) {
+    return new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', currencyDisplay: 'code' }).format(value);
   }
 
   async function loadClientTasks(tc, generation) {
